@@ -19,7 +19,7 @@ app.use(createPinia())
 app.use(router)
 app.use(ElementPlus)
 
-initAnalytics()
+initAnalytics(router)
 
 router.afterEach((to) => {
   nextTick(() => {

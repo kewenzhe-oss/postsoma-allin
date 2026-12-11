@@ -42,7 +42,7 @@ function sanitizeUrl(rawUrl) {
   }
 }
 
-export function initAnalytics() {
+export function initAnalytics(router) {
   if (typeof window === 'undefined') return
   if (isLocalHostname(window.location.hostname)) {
     return
@@ -61,13 +61,14 @@ export function initAnalytics() {
     document.head.appendChild(gtagScript)
 
     window.dataLayer = window.dataLayer || []
-    const gtag = function (...args) {
-      window.dataLayer.push(args)
+    const gtag = function gtag() {
+      // eslint-disable-next-line prefer-rest-params
+      window.dataLayer.push(arguments)
     }
     window.gtag = window.gtag || gtag
 
-    window.gtag('js', new Date())
     window.gtag('set', 'linker', { domains: CROSS_DOMAIN_LIST })
+    window.gtag('js', new Date())
     window.gtag('set', {
       project_name: GA_PROJECT_NAME,
       cognitive_layer: GA_COGNITIVE_LAYER
@@ -86,6 +87,20 @@ export function initAnalytics() {
         project_name: GA_PROJECT_NAME,
         cognitive_layer: GA_COGNITIVE_LAYER,
         send_page_view: false
+      })
+    }
+
+    // Wait for GA4 to read the incoming linker before cleaning the address bar.
+    const incomingLinker = new URLSearchParams(window.location.search).get('_gl')
+    if (incomingLinker !== null) {
+      window.gtag('get', primaryGaId, 'client_id', (clientId) => {
+        if (!clientId) return
+        void router.isReady().then(() => {
+          const url = new URL(window.location.href)
+          if (url.searchParams.get('_gl') !== incomingLinker) return
+          url.searchParams.delete('_gl')
+          return router.replace(url.pathname + url.search + url.hash)
+        }).catch(() => undefined)
       })
     }
   }
