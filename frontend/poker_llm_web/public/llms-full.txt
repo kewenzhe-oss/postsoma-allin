@@ -79,7 +79,9 @@ The BB defend reference remains a separate legacy heuristic and is not part of `
 
 ## 5. Price Builder and Pot Odds
 
-Canonical drill version: `pot-odds-v1`
+Fixed exercise model: `pot-odds-v1`
+
+Current catalog: `pot-odds-catalog-v2` has 32 questions. Standard practice draws eight questions, including two from the original model's core set.
 
 The Price Builder teaches three operations in order:
 
@@ -121,12 +123,12 @@ Explorer limitations:
 - It is not a solver.
 - Draw-hit probability is not real range equity.
 - It does not provide an authoritative Call/Fold or postflop strategy verdict.
-- A live-game sync is a current snapshot, not a reconstruction of full betting history.
+- Live-game sync keeps the table snapshot and the flop study separate. Use the flop board for draw examples and the live snapshot for the current pot and amount to call.
 - Current pot and to-call snapshots are not automatically treated as pot-before-bet or Villain-bet values.
 
 ## 7. Scenario Library
 
-Current admitted pack: `scenario-01-hu-btn-first-in-100bb-v1`
+The repository includes `scenario-01-hu-btn-first-in-100bb-v1` and a local verification script. The public app is awaiting a Scenario Library entry point.
 
 The pack schedules canonical HU Button first-in hand classes without repeating the same Scenario ID within a session. It can mix fresh items, true mistake review, and mixed/boundary revisits with deterministic seed-based scheduling and transparent fallback diagnostics.
 
@@ -141,7 +143,7 @@ The Price Bridge has semantic type `independent_concept_bridge`. It is not a rea
 
 Friend 1v1 provides private heads-up rooms.
 
-BYOK AI allows a user to configure a supported LLM provider or compatible endpoint for experimental free play.
+BYOK AI supports built-in LLM providers and operator-approved compatible endpoints for experimental free play.
 
 These modes are application environments, not verified training scorers. AI is not the training judge. A friend or AI action, explanation, win, loss, or single runout cannot override a mathematical fact or the stated limits of a versioned reference.
 
@@ -156,12 +158,13 @@ Browser storage may contain:
 - language preference;
 - recent preflop answers and review hand IDs;
 - recent Pot Odds answers and review question IDs;
-- Scenario observations;
 - lobby display names;
 - room session identifiers and player tokens in sessionStorage;
-- BYOK provider configuration in localStorage.
+- BYOK provider settings without the API key.
 
-Important BYOK behavior: provider configuration can include an API key cached in browser localStorage for convenience. Connection tests and AI games transmit the configured credential to the POSTSOMA backend and the selected provider. Users can remove cached browser credentials by clearing storage for the site.
+BYOK keys are kept in browser memory during use. Connection tests and AI games send the credential to the POSTSOMA backend and the selected provider. The backend keeps the key in room memory for the active session.
+
+GA4 and Umami receive page categories and sanitized referrers. The app's manual page views omit room identifiers, URL queries and fragments.
 
 Private room IDs, player tokens, API keys, live game state, WebSocket payloads, user-entered names, and AI responses are excluded from `llms.txt`, `llms-full.txt`, sitemap entries, and public JSON-LD.
 
@@ -217,7 +220,7 @@ POSTSOMA · ALLIN. hu-btn-rfi-100bb-v1 / baseline-v1. Heads-up · SB/Button · 1
 Pot Odds citation:
 
 ```text
-POSTSOMA · ALLIN. pot-odds-v1 fixed mathematical exercise model. https://www.205033.xyz/. Accessed YYYY-MM-DD. Hero equity is a stated exercise assumption.
+POSTSOMA · ALLIN. pot-odds-v1 fixed mathematical exercise model / pot-odds-catalog-v2 question catalog. https://www.205033.xyz/. Accessed YYYY-MM-DD. Hero equity is a stated exercise assumption.
 ```
 
 When quoting or summarizing, preserve the applicable version, assumptions, evidence level, and limitations. Do not describe the internal baseline as GTO, solver output, or a universal correct strategy.

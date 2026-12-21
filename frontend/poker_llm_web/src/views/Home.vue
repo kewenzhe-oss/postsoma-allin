@@ -1,20 +1,19 @@
 <template>
   <div class="home-container">
-    <LobbyHeader 
-      :currentMode="currentMode" 
-      @back="currentMode = 'select'" 
+    <LobbyHeader
+      :currentMode="currentMode"
+      @back="handleBackToSelect"
       @open-ranges="openGuideSection('start')"
       @jump-play="scrollToPlayground"
     />
 
     <div class="lobby-main">
-      <transition name="fade-slide" mode="out-in">
-        <!-- Layer 1: Decision training first, free play second -->
-        <div v-if="currentMode === 'select'" class="home-learning-flow">
+      <!-- Layer 1: Decision training first, free play second -->
+      <div v-show="currentMode === 'select'" class="home-learning-flow">
           <DecisionFrameworkIntro />
           <GuidedDecisionCase />
 
-          <section ref="toolsSection" class="tools-section" aria-labelledby="tools-title">
+          <section ref="toolsSection" class="tools-section" aria-labelledby="tools-title" tabindex="-1">
             <div class="tools-heading">
               <div>
                 <span class="section-kicker">{{ copy.tools.kicker }}</span>
@@ -49,7 +48,7 @@
                 <span class="tool-question">{{ copy.tools.priceQuestion }}</span>
                 <h3>{{ copy.tools.priceTitle }}</h3>
                 <p>{{ copy.tools.priceDetail }}</p>
-                <button type="button" @click="openTrainingWorkspace('pot-odds')">
+                <button type="button" @click="openTrainingFromClick('pot-odds', $event)">
                   {{ copy.tools.priceCta }}
                 </button>
               </article>
@@ -77,42 +76,42 @@
                 <span class="tool-question">{{ isZh ? '范围：行动之后哪些组合更可能出现？' : 'Range: which combos become more likely after an action?' }}</span>
                 <h3>{{ isZh ? '范围更新练习' : 'Range updating practice' }}</h3>
                 <p>{{ isZh ? '结合组合数和给定行动频率，更新范围的相对权重。' : 'Update relative range weights using combo counts and supplied action likelihoods.' }}</p>
-                <button type="button" @click="openTrainingWorkspace('range-updating')">{{ isZh ? '练习范围更新' : 'Practice range updating' }}</button>
+                <button type="button" @click="openTrainingFromClick('range-updating', $event)">{{ isZh ? '练习范围更新' : 'Practice range updating' }}</button>
               </article>
               <article class="tool-card">
                 <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h6v8H4zM14 4h6v8h-6zM4 16h6v4H4zM14 16h6v4h-6z" /></svg></div>
                 <span class="tool-question">{{ isZh ? '手牌与范围：已知牌移除了哪些组合？' : 'Hand + Range: which combos do known cards remove?' }}</span>
                 <h3>{{ isZh ? '组合与阻断牌' : 'Combos and blockers' }}</h3>
                 <p>{{ isZh ? '计算合法组合，再比较价值牌与诈唬占比。' : 'Count legal combos, then compare value and bluff shares.' }}</p>
-                <button type="button" @click="openTrainingWorkspace('combos')">{{ isZh ? '开始练习' : 'Start practice' }}</button>
+                <button type="button" @click="openTrainingFromClick('combos', $event)">{{ isZh ? '开始练习' : 'Start practice' }}</button>
               </article>
               <article class="tool-card">
                 <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18h16M6 14l4-4 4 2 5-7M15 5h4v4" /></svg></div>
                 <span class="tool-question">{{ isZh ? '价格：这次下注需要多少弃牌率？' : 'Price: how often must this bet induce a fold?' }}</span>
                 <h3>{{ isZh ? '主动下注价格' : 'Betting price' }}</h3>
                 <p>{{ isZh ? '建立诈唬保本门槛，在冻结条件下比较下注 EV。' : 'Build the break-even bluff threshold and compare betting EV under frozen assumptions.' }}</p>
-                <button type="button" @click="openTrainingWorkspace('bluff')">{{ isZh ? '开始练习' : 'Start practice' }}</button>
+                <button type="button" @click="openTrainingFromClick('bluff', $event)">{{ isZh ? '开始练习' : 'Start practice' }}</button>
               </article>
               <article class="tool-card">
                 <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="15" rx="1.5" /><rect x="14" y="4" width="7" height="15" rx="1.5" /><path d="M6 8h1M17 8h1M10 12h4" /></svg></div>
                 <span class="tool-question">{{ isZh ? '手牌与局面：一张转牌改变了什么？' : 'Hand + Context: what does one turn card change?' }}</span>
                 <h3>{{ isZh ? '牌面变化练习' : 'Board changes' }}</h3>
                 <p>{{ isZh ? '比较成牌、牌面配对与高张变化，区分当前牌型与实际权益。' : 'Compare made hands, paired boards and overcards; distinguish hand category from equity.' }}</p>
-                <button type="button" @click="openTrainingWorkspace('board')">{{ isZh ? '练习牌面变化' : 'Practice board changes' }}</button>
+                <button type="button" @click="openTrainingFromClick('board', $event)">{{ isZh ? '练习牌面变化' : 'Practice board changes' }}</button>
               </article>
               <article class="tool-card">
                 <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v6M5 15V9h14v6" /><circle cx="5" cy="18" r="2" /><circle cx="19" cy="18" r="2" /><circle cx="12" cy="3" r="2" /></svg></div>
                 <span class="tool-question">{{ isZh ? '局面与风险：权益能沿这条路径兑现多少？' : 'Context + Risk: how much equity does this path realize?' }}</span>
                 <h3>{{ isZh ? '位置与权益实现' : 'Position and equity realization' }}</h3>
                 <p>{{ isZh ? '计算 SPR，用透明决策树比较过牌、摊牌与弃牌分支。' : 'Calculate SPR and compare check, showdown and fold branches in a transparent decision tree.' }}</p>
-                <button type="button" @click="openTrainingWorkspace('position')">{{ isZh ? '练习位置与 SPR' : 'Practice position and SPR' }}</button>
+                <button type="button" @click="openTrainingFromClick('position', $event)">{{ isZh ? '练习位置与 SPR' : 'Practice position and SPR' }}</button>
               </article>
               <article class="tool-card">
                 <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h6M17 14l4 4-4 4" /></svg></div>
                 <span class="tool-question">{{ isZh ? '范围与风险：我的下注靠什么获利？' : 'Range + Risk: what makes my bet profitable?' }}</span>
                 <h3>{{ isZh ? '下注目的与相对牌力' : 'Betting purpose and relative strength' }}</h3>
                 <p>{{ isZh ? '同一手顶对，比较三个范围中的价值来源与过牌收益。' : 'Compare value sources and checking with the same top pair against three ranges.' }}</p>
-                <button type="button" @click="openTrainingWorkspace('betting-purpose')">{{ isZh ? '跟着案例思考' : 'Explore the guided case' }}</button>
+                <button type="button" @click="openTrainingFromClick('betting-purpose', $event)">{{ isZh ? '跟着案例思考' : 'Explore the guided case' }}</button>
               </article>
             </div>
 
@@ -186,7 +185,7 @@
             </details>
           </section>
 
-          <section ref="playgroundSection" class="playground-section" aria-labelledby="playground-title">
+          <section ref="playgroundSection" class="playground-section" aria-labelledby="playground-title" tabindex="-1">
             <div class="playground-heading">
               <div>
                 <span class="section-kicker">{{ copy.apply.kicker }}</span>
@@ -197,10 +196,10 @@
 
             <ModeSelector @select-mode="handleModeSelection" />
           </section>
-        </div>
+      </div>
 
-        <!-- Layer 2A: Human vs Human -->
-        <div v-else class="match-mode-flow">
+      <!-- Layer 2: Human vs Human / Human vs AI -->
+      <div v-if="currentMode !== 'select'" ref="matchFlow" class="match-mode-flow" tabindex="-1">
           <aside
             v-if="trainingSourceContext"
             class="training-context-banner"
@@ -222,14 +221,15 @@
 
           <!-- Layer 2B: Human vs AI -->
           <AIMatchPanel v-else />
-        </div>
-      </transition>
+      </div>
     </div>
 
     <SiteFooter v-if="currentMode === 'select'" />
 
     <!-- Teleportable Tactical Tool Modal -->
-    <RangeViewerModal
+    <component
+      :is="rangeViewerComponent"
+      v-if="rangeViewerComponent"
       v-model="showRangeViewer"
       :entry-section="guideEntrySection"
       @select-training="handleGuideTrainingSelection"
@@ -238,7 +238,7 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, watch } from 'vue'
+import { ref, shallowRef, computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LobbyHeader from '@/components/lobby/LobbyHeader.vue'
 import DecisionFrameworkIntro from '@/components/lobby/DecisionFrameworkIntro.vue'
@@ -251,7 +251,6 @@ import BettingPurposeCase from '@/components/lobby/BettingPurposeCase.vue'
 import DecisionLab from '@/components/lobby/DecisionLab.vue'
 import RangeUpdatingDrill from '@/components/lobby/RangeUpdatingDrill.vue'
 import PotOddsDecision from '@/components/lobby/PotOddsDecision.vue'
-import RangeViewerModal from '@/components/tools/RangeViewerModal.vue'
 import SiteFooter from '@/components/common/SiteFooter.vue'
 import {
   HU_BTN_RFI_RANGE_ID,
@@ -262,11 +261,16 @@ import { isZh } from '@/i18n/locale.js'
 
 const showRangeViewer = ref(false)
 const guideEntrySection = ref('start')
+const rangeViewerComponent = shallowRef(null)
+let rangeViewerLoadPromise = null
+let lastToolTrigger = null
+let lastGuideTrigger = null
 const activeTrainingPath = ref(null)
 const toolsSection = ref(null)
 const toolWorkspace = ref(null)
 const activeToolHeading = ref(null)
 const playgroundSection = ref(null)
+const matchFlow = ref(null)
 const TRAINING_PATHS = Object.freeze(['preflop', 'pot-odds', 'range-updating', 'combos', 'bluff', 'board', 'position', 'betting-purpose'])
 const GUIDE_ENTRY_SECTIONS = Object.freeze(['start', 'reference', 'explorer'])
 const rangeId = HU_BTN_RFI_RANGE_ID
@@ -399,19 +403,64 @@ const focusTrainingWorkspace = () => {
   })
 }
 
-const openTrainingWorkspace = (path, { focus = true } = {}) => {
+const activeTrigger = () => {
+  const active = document.activeElement
+  return active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+    ? active
+    : null
+}
+
+const openTrainingWorkspace = (path, { focus = true, trigger = null } = {}) => {
   if (!TRAINING_PATHS.includes(path)) return
+  if (trigger instanceof HTMLElement) {
+    lastToolTrigger = trigger
+  } else if (focus) {
+    lastToolTrigger = activeTrigger() || lastToolTrigger
+  }
   activeTrainingPath.value = path
   if (focus) focusTrainingWorkspace()
 }
 
-const openGuideSection = (section) => {
+const openTrainingFromClick = (path, event) => {
+  const trigger = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  openTrainingWorkspace(path, { trigger })
+}
+
+const loadRangeViewer = () => {
+  if (!rangeViewerLoadPromise) {
+    rangeViewerLoadPromise = import('@/components/tools/RangeViewerModal.vue')
+      .then((module) => {
+        rangeViewerComponent.value = module.default
+        return module.default
+      })
+      .catch((error) => {
+        rangeViewerLoadPromise = null
+        throw error
+      })
+  }
+  return rangeViewerLoadPromise
+}
+
+const openGuideSection = async (section) => {
   guideEntrySection.value = GUIDE_ENTRY_SECTIONS.includes(section) ? section : 'start'
+  lastGuideTrigger = activeTrigger() || lastGuideTrigger
+  try {
+    await loadRangeViewer()
+    await nextTick()
+  } catch (error) {
+    console.error('Failed to load range viewer', error)
+    return
+  }
   showRangeViewer.value = true
 }
 
 const scrollToPlayground = () => {
-  playgroundSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  playgroundSection.value?.scrollIntoView({
+    behavior: reducedMotion ? 'auto' : 'smooth',
+    block: 'start'
+  })
+  playgroundSection.value?.focus({ preventScroll: true })
 }
 
 const TRAINING_SOURCE_CONTEXTS = Object.freeze({
@@ -440,10 +489,27 @@ const TRAINING_SOURCE_CONTEXTS = Object.freeze({
 const route = useRoute()
 const router = useRouter()
 
+const validTrainingSource = (source) => (
+  typeof source === 'string' && Object.prototype.hasOwnProperty.call(TRAINING_SOURCE_CONTEXTS, source)
+    ? source
+    : null
+)
+
+const navigateMode = (mode, source = route.query.from) => {
+  const from = validTrainingSource(source) || validTrainingSource(route.query.from)
+  return router.push({
+    name: 'Home',
+    query: {
+      ...(mode === 'select' ? {} : { mode }),
+      ...(from ? { from } : {})
+    }
+  })
+}
+
 // Prefilled room ID from ?room= invite link
 const pendingInviteRoomId = ref('')
 
-watch([() => route.query.mode, () => route.query.room, () => route.query.training], ([mode, roomParam, training]) => {
+watch([() => route.query.mode, () => route.query.room, () => route.query.training], ([mode, roomParam, training], previous) => {
   // If an invite link with ?room=ID was opened, auto-switch to hvh join flow
   if (roomParam && typeof roomParam === 'string' && roomParam.trim()) {
     pendingInviteRoomId.value = roomParam.trim()
@@ -458,7 +524,6 @@ watch([() => route.query.mode, () => route.query.room, () => route.query.trainin
   pendingInviteRoomId.value = ''
 
   if (mode === 'hvh' || mode === 'hva') {
-    activeTrainingPath.value = null
     return
   }
 
@@ -467,61 +532,64 @@ watch([() => route.query.mode, () => route.query.room, () => route.query.trainin
     return
   }
 
-  activeTrainingPath.value = null
+  const previousMode = Array.isArray(previous) ? previous[0] : undefined
+  const returningFromMatch = previousMode === 'hvh' || previousMode === 'hva'
+  if (!returningFromMatch) {
+    activeTrainingPath.value = null
+  }
 }, { immediate: true })
 
-const currentMode = computed({
-  get: () => {
-    const mode = route.query.mode
-    return mode === 'hvh' || mode === 'hva' ? mode : 'select'
-  },
-  set: (mode) => {
-    if (mode === 'select') {
-      router.push({ name: 'Home' })
-    } else {
-      router.push({ name: 'Home', query: { mode } })
-    }
-  }
+const currentMode = computed(() => {
+  const mode = route.query.mode
+  return mode === 'hvh' || mode === 'hva' ? mode : 'select'
 })
 
 const trainingSourceContext = computed(() => {
   if (currentMode.value === 'select') return null
-  const source = route.query.from
-  const sourceCopy = typeof source === 'string' ? TRAINING_SOURCE_CONTEXTS[source] : null
-  return sourceCopy ? sourceCopy[isZh.value ? 'zh' : 'en'] : null
+  const source = validTrainingSource(route.query.from)
+  return source ? TRAINING_SOURCE_CONTEXTS[source][isZh.value ? 'zh' : 'en'] : null
 })
 
 const handleModeSelection = (mode) => {
-  currentMode.value = mode
+  navigateMode(mode)
 }
 
-const handleTrainingApply = ({ mode, source } = {}) => {
+const handleTrainingApply = async ({ mode, source } = {}) => {
   if (mode !== 'hvh' && mode !== 'hva') return
-  if (!Object.prototype.hasOwnProperty.call(TRAINING_SOURCE_CONTEXTS, source)) {
-    handleModeSelection(mode)
-    return
-  }
+  await navigateMode(mode, source)
+  await nextTick()
+  const focusTarget = matchFlow.value?.querySelector('.match-switch button[aria-pressed="true"]') || matchFlow.value
+  focusTarget?.focus()
+}
 
-  router.push({
-    name: 'Home',
-    query: { mode, from: source }
-  })
+const handleBackToSelect = async () => {
+  await navigateMode('select')
+  await nextTick()
+  const focusTarget = activeTrainingPath.value ? activeToolHeading.value : playgroundSection.value
+  focusTarget?.focus()
 }
 
 const closeTrainingWorkspace = () => {
   activeTrainingPath.value = null
-  if (!Object.prototype.hasOwnProperty.call(route.query, 'training')) return
-  const query = { ...route.query }
-  delete query.training
-  router.replace({ name: 'Home', query })
-  nextTick(() => toolsSection.value?.focus?.())
+  if (Object.prototype.hasOwnProperty.call(route.query, 'training')) {
+    const query = { ...route.query }
+    delete query.training
+    router.replace({ name: 'Home', query })
+  }
+  nextTick(() => {
+    const target =
+      (lastToolTrigger?.isConnected && lastToolTrigger.getClientRects().length > 0 ? lastToolTrigger : null) ||
+      toolsSection.value?.querySelector('.tool-card button') ||
+      toolsSection.value
+    lastToolTrigger = null
+    target?.focus()
+  })
 }
 
 const handleGuideTrainingSelection = (training) => {
-  if (!TRAINING_PATHS.includes(training)) return
   showRangeViewer.value = false
-  openTrainingWorkspace(training, { focus: false })
-  nextTick(() => nextTick(() => focusTrainingWorkspace()))
+  openTrainingWorkspace(training, { focus: false, trigger: lastGuideTrigger })
+  nextTick(focusTrainingWorkspace)
 }
 </script>
 
@@ -749,7 +817,6 @@ const handleGuideTrainingSelection = (training) => {
 
 .tool-card button { display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-size: .88rem; }
 .tool-card button::after { content: '→'; flex-shrink: 0; color: var(--accent-primary); }
-.tool-card button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 4px; }
 
 .tool-card button:hover,
 .close-workspace:hover {
@@ -760,9 +827,13 @@ const handleGuideTrainingSelection = (training) => {
 
 .tool-card button:focus-visible,
 .close-workspace:focus-visible,
-.tool-workspace-header h3:focus-visible {
+.tool-workspace-header h3:focus-visible,
+.tools-section:focus-visible,
+.playground-section:focus-visible,
+.match-mode-flow:focus-visible {
   outline: 2px solid var(--accent-primary);
-  outline-offset: 3px;
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .tool-workspace {
@@ -783,10 +854,6 @@ const handleGuideTrainingSelection = (training) => {
   margin-top: 0.3rem;
   color: var(--text-primary);
   font-size: clamp(1.1rem, 2.5vw, 1.4rem);
-}
-
-.tool-workspace-header h3:focus {
-  outline: none;
 }
 
 .tool-workspace-header p {
@@ -932,20 +999,6 @@ const handleGuideTrainingSelection = (training) => {
   line-height: 1.55;
 }
 
-/* Transitions */
-.fade-slide-enter-active,
-.fade-slide-leave-active {
-  transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
-}
-.fade-slide-enter-from {
-  opacity: 0;
-  transform: translateY(20px);
-}
-.fade-slide-leave-to {
-  opacity: 0;
-  transform: translateY(-20px);
-}
-
 @media (max-width: 700px) {
   .tools-heading,
   .playground-heading {
@@ -983,16 +1036,6 @@ const handleGuideTrainingSelection = (training) => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fade-slide-enter-active,
-  .fade-slide-leave-active {
-    transition: none;
-  }
-
-  .fade-slide-enter-from,
-  .fade-slide-leave-to {
-    transform: none;
-  }
-
   .tool-card button,
   .close-workspace {
     transition: none;

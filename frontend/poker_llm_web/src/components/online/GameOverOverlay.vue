@@ -4,11 +4,19 @@
     Shown when game_status === "game_over" or latestGameResult is set.
     Covers the table surface (not the header or debug panel).
   -->
-  <div class="game-over-overlay">
+  <div
+    ref="dialogRoot"
+    class="game-over-overlay"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="game-over-title"
+    tabindex="-1"
+    @keydown="handleDialogKeydown"
+  >
     <div class="game-over-card">
       <!-- Title -->
       <div class="go-header">
-        <h2 class="go-title">{{ isZh ? '本场对局结束' : 'Game over' }}</h2>
+        <h2 id="game-over-title" class="go-title">{{ isZh ? '本场对局结束' : 'Game over' }}</h2>
       </div>
 
       <!-- Match winner -->
@@ -20,7 +28,8 @@
         </div>
       </div>
 
-      <section v-if="result.player_statistics" class="match-review" aria-live="polite">
+      <section v-if="result.player_statistics" class="match-review">
+        <p class="sr-only" role="status" aria-live="polite">{{ reviewAnnouncement }}</p>
         <div class="review-header">
           <div>
             <h3>{{ isZh ? 'AI 对局复盘' : 'AI Match Review' }}</h3>
@@ -92,6 +101,30 @@
           <div class="review-block-label">{{ isZh ? 'AI 的观察' : 'AI Observations' }}</div>
           <p class="review-text">{{ plainReviewText }}</p>
         </div>
+        <div v-else-if="reviewConnectionFailed" class="review-fallback-row">
+          <p class="review-status-note">
+            {{ isZh ? '牌桌连接已中断，重新连接后才能重试 AI 复盘。' : 'The table connection was lost. Reconnect before retrying the AI review.' }}
+          </p>
+          <button
+            type="button"
+            class="btn-retry-review"
+            @click="onlineStore.connectWebSocket()"
+          >
+            {{ isZh ? '重新连接' : 'Reconnect' }}
+          </button>
+        </div>
+        <div v-else-if="reviewRetryTimedOut" class="review-fallback-row">
+          <p class="review-status-note">
+            {{ isZh ? 'AI 复盘超过预期时间仍未完成，你仍可查看上方本场统计并重试。' : 'The AI review is taking longer than expected. Your match statistics remain available, and you can retry.' }}
+          </p>
+          <button
+            type="button"
+            class="btn-retry-review"
+            @click="retryReview"
+          >
+            {{ isZh ? '重试生成' : 'Retry Review' }}
+          </button>
+        </div>
         <p v-else-if="result.review?.status === 'pending'" class="review-status-note">
           {{ isZh ? 'AI 正在结合全场牌局整理深度复盘…' : 'AI is analyzing your hands for a full match review…' }}
         </p>
@@ -103,7 +136,7 @@
             v-if="result.review?.status === 'error'"
             type="button"
             class="btn-retry-review"
-            @click="emit('retry-review')"
+            @click="retryReview"
           >
             {{ isZh ? '重试生成' : 'Retry Review' }}
           </button>
@@ -118,7 +151,7 @@
         </div>
 
         <div class="recap-winning-reason" v-if="result.deciding_hand.winning_reason || result.deciding_hand.ended_by === 'fold'">
-          {{ result.deciding_hand.ended_by === 'fold' ? (isZh ? '对手弃牌，未摊牌' : 'Opponent folded; no showdown') : (isZh ? (result.deciding_hand.winning_reason_zh || result.deciding_hand.showdown_info?.winning_reason_zh || result.deciding_hand.winning_reason) : result.deciding_hand.winning_reason) }}
+          {{ result.deciding_hand.ended_by === 'fold' ? foldEndCopy : (isZh ? (result.deciding_hand.winning_reason_zh || result.deciding_hand.showdown_info?.winning_reason_zh || result.deciding_hand.winning_reason) : result.deciding_hand.winning_reason) }}
         </div>
 
         <!-- Community Cards -->
@@ -184,9 +217,12 @@
       </div>
 
       <!-- Action buttons -->
+      <p v-if="requiresAiSetup" class="rematch-setup-note">
+        {{ isZh ? '刷新页面后 API Key 不会保留。开始新一局前需要重新填写 AI 设置。' : 'Your API key is not kept after a page refresh. Re-enter the AI settings before starting another match.' }}
+      </p>
       <div class="go-actions">
         <button class="btn-rematch" @click="emit('rematch')">
-          {{ isZh ? '再来一场' : 'Rematch' }}
+          {{ rematchLabel }}
         </button>
         <button class="btn-lobby" @click="emit('back-to-lobby')">
           {{ isZh ? '返回大厅' : 'Back to Lobby' }}
@@ -197,10 +233,47 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isZh } from '@/i18n/locale.js'
 import CardView from './CardView.vue'
 import { normalizeCard } from '@/utils/cardFormat'
+import { useOnlineStore } from '@/stores/online'
+
+const onlineStore = useOnlineStore()
+const dialogRoot = ref(null)
+const reviewRetryTimedOut = ref(false)
+let returnFocusElement = null
+let reviewStatusTimer = null
+
+onMounted(() => {
+  returnFocusElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  nextTick(() => dialogRoot.value?.focus())
+})
+
+onBeforeUnmount(() => {
+  if (reviewStatusTimer) window.clearTimeout(reviewStatusTimer)
+  nextTick(() => {
+    if (returnFocusElement?.isConnected) returnFocusElement.focus()
+  })
+})
+
+function handleDialogKeydown(event) {
+  if (event.key !== 'Tab' || !dialogRoot.value) return
+  const focusable = [...dialogRoot.value.querySelectorAll(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )]
+  if (!focusable.length) return
+
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRoot.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
 
 const props = defineProps({
   /**
@@ -234,6 +307,76 @@ const structuredReview = computed(() => {
 const plainReviewText = computed(() => {
   const val = activeReviewLocale.value
   return typeof val === 'string' ? val : ''
+})
+const reviewConnectionFailed = computed(() => (
+  onlineStore.errorCode === 'CONNECTION_LOST' &&
+  onlineStore.connectionStatus !== 'connected'
+))
+
+function scheduleReviewTimeout(status) {
+  if (reviewStatusTimer) {
+    window.clearTimeout(reviewStatusTimer)
+    reviewStatusTimer = null
+  }
+  reviewRetryTimedOut.value = false
+  if (status !== 'pending') return
+  reviewStatusTimer = window.setTimeout(() => {
+    reviewRetryTimedOut.value = true
+    reviewStatusTimer = null
+  }, 75000)
+}
+
+function retryReview() {
+  if (!onlineStore.retryMatchReview()) return
+  scheduleReviewTimeout('pending')
+}
+
+watch(
+  () => props.result.review?.status,
+  scheduleReviewTimeout,
+  { immediate: true }
+)
+
+const reviewAnnouncement = computed(() => {
+  if (reviewConnectionFailed.value) {
+    return isZh.value ? 'AI 复盘连接中断，请重新连接。' : 'The AI review connection was lost. Reconnect to continue.'
+  }
+  if (structuredReview.value || plainReviewText.value) {
+    return isZh.value ? 'AI 对局复盘已完成。' : 'The AI match review is ready.'
+  }
+  if (reviewRetryTimedOut.value) {
+    return isZh.value ? 'AI 复盘生成超时，可以重试。' : 'The AI review timed out and can be retried.'
+  }
+  if (props.result.review?.status === 'pending') {
+    return isZh.value ? 'AI 正在生成对局复盘。' : 'The AI is generating the match review.'
+  }
+  if (props.result.review?.status === 'error') {
+    return isZh.value ? 'AI 复盘生成失败，可以重试。' : 'The AI review failed and can be retried.'
+  }
+  return ''
+})
+
+const foldEndCopy = computed(() => {
+  const heroWon = (props.result.deciding_hand?.winners || [])
+    .some(w => w.player_id === onlineStore.playerId)
+  if (heroWon) {
+    return isZh.value ? '对手弃牌，未摊牌' : 'Opponent folded; no showdown'
+  }
+  return isZh.value ? '你弃牌，未摊牌' : 'You folded; no showdown'
+})
+
+const requiresAiSetup = computed(() => (
+  onlineStore.roomMode === 'human_vs_ai' &&
+  (!onlineStore.lastAiConfig ||
+    !onlineStore.lastAiConfig.provider_name ||
+    !onlineStore.lastAiConfig.model ||
+    !onlineStore.lastAiConfig.api_key)
+))
+const rematchLabel = computed(() => {
+  if (requiresAiSetup.value) {
+    return isZh.value ? '重新填写 AI 设置' : 'Enter AI settings'
+  }
+  return isZh.value ? '再来一场' : 'Rematch'
 })
 
 const formatSettlement = (settlement) => {
@@ -271,6 +414,17 @@ const isDecidingPlayerWinner = (playerId) => {
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .match-review h3, .match-review p { margin: 0; }
 .review-header {
@@ -371,7 +525,7 @@ const isDecidingPlayerWinner = (playerId) => {
   flex-wrap: wrap;
 }
 .btn-retry-review {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0.35rem 0.85rem;
   border-radius: var(--radius-sm);
   border: 1px solid rgba(217, 173, 88, 0.38);
@@ -418,13 +572,16 @@ const isDecidingPlayerWinner = (playerId) => {
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
+  overflow-y: auto;
+  padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
   background-color: rgba(5, 8, 12, 0.82);
   backdrop-filter: blur(4px);
   z-index: 200;
   /* Prevent overlay bleeding into header via pointer-events */
   pointer-events: all;
+  outline: none;
 }
 
 /* ── Card ─────────────────────────────────────────── */
@@ -434,11 +591,10 @@ const isDecidingPlayerWinner = (playerId) => {
   border-radius: var(--radius-xl);
   padding:clamp(1rem,3vw,2rem);
   min-width:0;
-  max-height:calc(100dvh - 2rem);
-  overflow-y:auto;
-  margin:1rem;
+  max-height:none;
+  margin:auto;
   max-width: 520px;
-  width: calc(100% - 1.5rem);
+  width: min(520px, 100%);
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
@@ -723,11 +879,31 @@ const isDecidingPlayerWinner = (playerId) => {
   line-height: 1.25;
 }
 .go-actions button { min-height:44px; }
-.go-actions { position:sticky; bottom:-1rem; background:var(--bg-panel-solid); padding:.5rem 0; }
+.go-actions {
+  position:sticky;
+  bottom:0;
+  z-index:2;
+  background:var(--bg-panel-solid);
+  padding:.5rem 0;
+}
+.go-actions button:focus-visible,
+.btn-retry-review:focus-visible {
+  outline: 2px solid var(--accent-turn);
+  outline-offset: 2px;
+}
+.rematch-setup-note {
+  margin: -0.35rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid rgba(217, 173, 88, 0.28);
+  border-radius: var(--radius-sm);
+  background: rgba(217, 173, 88, 0.08);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
 
 @media (max-width: 480px) {
   .game-over-card {
-    margin: 0.75rem;
     gap: 1.15rem;
   }
   .review-stats {

@@ -1,12 +1,37 @@
 <template>
-
-  <div class="side-panel-container" :class="{ 'is-open': isOpen }">
-    <div class="toggle-tab" @click="isOpen = !isOpen">
+  <aside
+    id="room-side-panel"
+    ref="panelRoot"
+    class="side-panel-container"
+    :class="{ 'is-open': isOpen }"
+    :aria-hidden="!isOpen"
+    :inert="!isOpen"
+    :role="isOpen ? 'dialog' : undefined"
+    :aria-modal="isOpen ? 'true' : undefined"
+    :aria-label="isZh ? '牌局记录与 AI 观察' : 'Hand history and AI notes'"
+    tabindex="-1"
+    @keydown="handlePanelKeydown"
+  >
+    <button
+      type="button"
+      class="toggle-tab"
+      :aria-expanded="isOpen"
+      :aria-label="isZh ? '切换牌局记录' : 'Toggle hand history'"
+      @click="togglePanel"
+    >
       <el-icon><ArrowLeft v-if="!isOpen" /><ArrowRight v-else /></el-icon>
       <span class="tab-text">{{ isZh ? '牌局记录' : 'History' }}</span>
-    </div>
-    
+    </button>
+
     <div class="panel-content">
+      <button
+        type="button"
+        class="drawer-close"
+        :aria-label="isZh ? '关闭牌局记录' : 'Close hand history'"
+        @click="closePanel"
+      >
+        <el-icon><Close /></el-icon>
+      </button>
       <el-tabs v-model="activeTab" class="side-tabs">
         <el-tab-pane :label="isZh ? '牌局记录' : 'Hand History'" name="history">
           <div class="history-scroll-area">
@@ -39,11 +64,19 @@
                     <template v-if="item.stage">{{ item.stage }} · </template>
                     {{ item.action }}
                   </span>
-                  <span class="reveal-source-tag">
-                    {{ isZh ? '本手复盘' : 'Hand review' }}
-                  </span>
+                  <div class="insight-meta">
+                    <span v-if="item.isFallback" class="quality-badge fallback-badge">
+                      {{ isZh ? '安全备用行动' : 'Safe fallback' }}
+                    </span>
+                    <span v-else-if="item.confidencePercent !== null" class="quality-badge">
+                      {{ isZh ? `AI 信心 ${item.confidencePercent}%` : `AI confidence ${item.confidencePercent}%` }}
+                    </span>
+                    <span class="reveal-source-tag">
+                      {{ isZh ? '本手复盘' : 'Hand review' }}
+                    </span>
+                  </div>
                 </div>
-                <div class="insight-body">{{ cleanReasoningText(item.reasoning) }}</div>
+                <div class="insight-body">{{ item.displayReasoning }}</div>
                 <div v-if="item.tags && item.tags.length" class="insight-tags">
                   <span v-for="tag in item.tags" :key="tag" class="insight-tag">{{ tag }}</span>
                 </div>
@@ -53,14 +86,14 @@
         </el-tab-pane>
       </el-tabs>
     </div>
-  </div>
+  </aside>
 </template>
 
 <script setup>
 import { isZh } from '@/i18n/locale.js'
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useOnlineStore } from '@/stores/online'
-import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Close } from '@element-plus/icons-vue'
 import HandHistoryPanel from '@/components/online/HandHistoryPanel.vue'
 
 const props = defineProps({
@@ -68,14 +101,82 @@ const props = defineProps({
   isGameOver: { type: Boolean, default: false }
 })
 
+const emit = defineEmits(['open-state'])
 const onlineStore = useOnlineStore()
 const isOpen = ref(false)
 const activeTab = ref('history')
-defineExpose({ toggle: () => { isOpen.value = !isOpen.value }, openInsights: () => { activeTab.value = 'insights'; isOpen.value = true } })
+const panelRoot = ref(null)
+let returnFocusElement = null
+
+function openPanel(tab = 'history') {
+  returnFocusElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  activeTab.value = tab
+  isOpen.value = true
+  emit('open-state', true)
+  nextTick(() => panelRoot.value?.focus())
+}
+
+function closePanel() {
+  if (!isOpen.value) return
+  isOpen.value = false
+  emit('open-state', false)
+  nextTick(() => returnFocusElement?.focus?.())
+}
+
+function togglePanel() {
+  if (isOpen.value) closePanel()
+  else openPanel()
+}
+
+function handleEscape(event) {
+  if (event.key === 'Escape' && isOpen.value) {
+    event.preventDefault()
+    closePanel()
+  }
+}
+
+function handlePanelKeydown(event) {
+  if (event.key === 'Escape') {
+    handleEscape(event)
+    return
+  }
+  if (event.key !== 'Tab' || !panelRoot.value) return
+
+  const focusable = [...panelRoot.value.querySelectorAll(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )].filter(element => element.offsetParent !== null)
+  if (!focusable.length) {
+    event.preventDefault()
+    panelRoot.value.focus()
+    return
+  }
+
+  const first = focusable[0]
+  const last = focusable.at(-1)
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRoot.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panelRoot.value)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', handleEscape))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleEscape)
+  if (isOpen.value) emit('open-state', false)
+})
+
+defineExpose({
+  toggle: togglePanel,
+  close: closePanel,
+  openInsights: () => openPanel('insights')
+})
 
 const showAiTab = computed(() => {
   return onlineStore.roomMode === 'human_vs_ai' ||
-    onlineStore.opponentPlayer?.player_id === 'ai_seat' ||
+    onlineStore.opponentPlayer?.player_id?.startsWith('ai') ||
     aiReasonings.value.length > 0
 })
 
@@ -97,11 +198,27 @@ const aiReasonings = computed(() => {
     .map(e => ({
       handNumber: e.payload?.hand_number || null,
       stage: stageLabel(e.payload?.stage),
-      action: actionLabel(e.payload?.action || e.action_type),
+      action: actionLabel(
+        e.payload?.action || e.action_type,
+        e.payload?.amount ?? e.amount
+      ),
       amount: e.payload?.amount || e.amount,
       reasoning: e.payload?.thought_summary || e.reasoning,
       tags: Array.isArray(e.payload?.strategy_tags) ? e.payload.strategy_tags : [],
-      revealedAt: e.payload?.revealed_at || 'showdown'
+      isFallback: e.payload?.parse_status === 'emergency_fallback',
+      confidencePercent: e.payload?.confidence_reported === true &&
+        e.payload?.confidence != null &&
+        Number.isFinite(Number(e.payload.confidence))
+        ? Math.round(Number(e.payload.confidence) * 100)
+        : null
+    }))
+    .map(item => ({
+      ...item,
+      displayReasoning: item.isFallback
+        ? (isZh.value
+            ? 'AI 回覆未形成合法行动，系统已采用安全备用行动以维持牌局。'
+            : 'The AI response did not contain a legal action, so a safe fallback action kept the hand moving.')
+        : cleanReasoningText(item.reasoning)
     }))
     .reverse() // Newest first
 })
@@ -114,16 +231,22 @@ const cleanReasoningText = (text) => {
   cleaned = cleaned.replace(/Reasoning:/gi, '')
   cleaned = cleaned.replace(/\b(regex|fallback|parse_status|confidence)\b:?/gi, '')
   cleaned = cleaned.replace(/\[[^\]]*%[^\]]*\]/g, '')
-  
+
   return cleaned.trim()
 }
 
-const actionLabel = (action) => {
+const actionLabel = (action, amount) => {
   if (!action) return isZh.value ? 'AI 笔记' : 'AI note'
+  const normalizedAction = String(action).toUpperCase()
   const labels = isZh.value
     ? { FOLD: '弃牌', CHECK: '过牌', CALL: '跟注', RAISE: '加注', ALL_IN: '全押' }
     : { FOLD: 'Fold', CHECK: 'Check', CALL: 'Call', RAISE: 'Raise', ALL_IN: 'All-in' }
-  return labels[action] || String(action).replace('_', ' ')
+  const label = labels[normalizedAction] || String(action).replace('_', ' ')
+  const numericAmount = Number(amount)
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) return label
+  if (normalizedAction === 'RAISE') return `${label} ${isZh.value ? '至' : 'to'} ${numericAmount}`
+  if (normalizedAction === 'CALL' || normalizedAction === 'ALL_IN') return `${label} ${numericAmount}`
+  return label
 }
 
 const stageLabel = (stage) => {
@@ -137,7 +260,6 @@ const stageLabel = (stage) => {
 </script>
 
 <style scoped>
-.mobile-history-toggle { display:none; }
 .side-panel-container {
   position: absolute;
   top: 0;
@@ -177,11 +299,17 @@ const stageLabel = (stage) => {
   color: var(--text-secondary);
   box-shadow: -5px 0 10px rgba(0,0,0,0.2);
   transition: color 0.2s, background 0.2s;
+  font: inherit;
 }
 
 .toggle-tab:hover {
   color: var(--text-primary);
   background-color: var(--bg-panel-raised);
+}
+
+.toggle-tab:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 .tab-text {
@@ -193,11 +321,45 @@ const stageLabel = (stage) => {
 }
 
 .panel-content {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
   padding: 1rem;
   overflow: hidden;
+}
+
+.drawer-close {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.65rem;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.drawer-close:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.drawer-close:focus-visible {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+:deep(.el-tabs__header) {
+  padding-right: 3.1rem;
 }
 
 .side-tabs {
@@ -260,7 +422,17 @@ const stageLabel = (stage) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
   margin-bottom: 0.5rem;
+}
+
+.insight-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.35rem;
 }
 
 .action-badge {
@@ -272,12 +444,6 @@ const stageLabel = (stage) => {
   border-radius: var(--radius-pill);
 }
 
-.action-amount {
-  color: var(--accent-turn);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
 .reveal-source-tag {
   font-size: 0.68rem;
   font-weight: 750;
@@ -287,25 +453,31 @@ const stageLabel = (stage) => {
   border: 1px solid var(--border-subtle);
 }
 
+.quality-badge {
+  font-size: 0.66rem;
+  font-weight: 750;
+  color: var(--text-secondary);
+  padding: 0.14rem 0.42rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.fallback-badge {
+  color: var(--warning);
+  border-color: rgba(241, 199, 106, 0.3);
+  background: rgba(241, 199, 106, 0.08);
+}
+
 .is-locked-card {
   margin-bottom: 0.85rem;
   border-color: rgba(241, 199, 106, 0.32);
   background: rgba(241, 199, 106, 0.06);
 }
 
-.is-mucked-card {
-  opacity: 0.82;
-  border-style: dashed;
-}
-
 .locked-badge {
   background: rgba(241, 199, 106, 0.18);
   color: var(--accent-turn);
-}
-
-.mucked-badge {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-secondary);
 }
 
 .insight-body {
@@ -350,7 +522,6 @@ const stageLabel = (stage) => {
 }
 
 @media (max-width: 720px) {
-  .mobile-history-toggle { display:block; position:fixed; right:.5rem; top:66px; z-index:110; min-height:44px; padding:.5rem .75rem; color:var(--text-primary); background:var(--bg-panel-solid); border:1px solid var(--border-strong); border-radius:var(--radius-md); font:inherit; }
   .side-panel-container { position:fixed !important; }
   .side-panel-container {
     top: auto;
@@ -363,6 +534,7 @@ const stageLabel = (stage) => {
     border-top: 1px solid var(--border-subtle);
     border-radius: 18px 18px 0 0;
     transition: bottom 0.3s ease;
+    overscroll-behavior: contain;
   }
 
   .side-panel-container.is-open {

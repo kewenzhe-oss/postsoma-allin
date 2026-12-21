@@ -27,27 +27,13 @@ export const UMAMI_SCRIPT_URL =
   'https://pulse.postsoma-2050.website/pulse.js'
 
 export const CROSS_DOMAIN_LIST = [
-  'www.205033.xyz',
-  '205033.xyz',
-  'postsoma-2050.website',
-  'postsoma-2050.com',
-  'www.postsoma-2050.com',
-  'www.205011.xyz',
-  '205011.xyz',
-  'www.205022.xyz',
-  '205022.xyz',
-  'www.205044.xyz',
-  '205044.xyz',
-  'www.205055.xyz',
-  '205055.xyz',
-  'www.205077.xyz',
-  '205077.xyz',
-  'recipelab.cc',
-  'quantbrews.win',
-  'postsomabooks.qzz.io',
-  'www.readselah.org',
-  'readselah.org',
-  'prayselah.org'
+  ...new Set([
+    'www.205033.xyz',
+    '205033.xyz',
+    ...(import.meta.env.VITE_GA_LINKER_DOMAINS || '').split(',')
+      .map(host => host.trim().toLowerCase())
+      .filter(host => /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host))
+  ])
 ]
 
 export function isLocalHostname(hostname) {

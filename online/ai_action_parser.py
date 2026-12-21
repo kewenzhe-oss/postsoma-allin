@@ -36,6 +36,7 @@ class ParseResult:
     action: str
     amount: Optional[int] = None
     confidence: float = 0.5
+    confidence_reported: bool = False
     reason: str = ""
     strategy_tags: List[str] = field(default_factory=list)
     parse_status: str = "ok"          # "json_ok" | "anchored_ok" | "last_line_ok" | "emergency_fallback"
@@ -76,11 +77,11 @@ def parse_response(
 
     # ── Pass 4: Emergency safe fallback ──────────────────────────────────────
     safe = _safe_fallback(valid)
-    logger.warning("Parser: emergency fallback → %s (raw text: %r)", safe, text[:80])
+    logger.warning("Parser: emergency fallback → %s", safe)
     return ParseResult(
         action=safe,
         parse_status="emergency_fallback",
-        fallback_reason=f"could not parse response: {text[:60]!r}",
+        fallback_reason="could not parse response",
     )
 
 
@@ -106,10 +107,16 @@ def _try_json_parse(
         return None
 
     amount = _parse_amount(obj.get("amount"), normalized, available_actions)
+    raw_confidence = obj.get("confidence")
+    confidence_reported = (
+        isinstance(raw_confidence, (int, float))
+        and not isinstance(raw_confidence, bool)
+    )
     try:
-        confidence = float(obj.get("confidence", 0.5))
+        confidence = float(raw_confidence if confidence_reported else 0.5)
     except (ValueError, TypeError):
         confidence = 0.5
+        confidence_reported = False
     confidence = max(0.0, min(1.0, confidence))
     reason = str(obj.get("reason", ""))[:200]
     tags = [str(t) for t in (obj.get("strategy_tags") if isinstance(obj.get("strategy_tags"), list) else []) if isinstance(t, str)][:5]
@@ -118,6 +125,7 @@ def _try_json_parse(
         action=normalized,
         amount=amount,
         confidence=confidence,
+        confidence_reported=confidence_reported,
         reason=reason,
         strategy_tags=tags,
         parse_status="json_ok",

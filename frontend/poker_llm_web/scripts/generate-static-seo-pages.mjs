@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { buildAboutStructuredData, getPageSeo } from '../src/seo/siteMetadata.js'
+import { POT_ODDS_DRILL_VERSION } from '../src/training/drills/pot-odds-v1.js'
+import { POT_ODDS_CATALOG_VERSION, POT_ODDS_QUESTION_CATALOG } from '../src/training/drills/pot-odds-catalog-v2.js'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const distDir = resolve(scriptDir, '../dist')
@@ -52,6 +54,7 @@ const aboutFallback = `<!-- POSTSOMA_FALLBACK_START -->
             <li>Price — What does this price require?</li>
             <li>Risk — What could distort the decision?</li>
           </ol>
+          <p>Price Builder uses the ${POT_ODDS_DRILL_VERSION} math model and the ${POT_ODDS_CATALOG_VERSION} catalog with ${POT_ODDS_QUESTION_CATALOG.length} questions.</p>
           <p>Read the complete machine knowledge at <a href="/llms-full.txt">llms-full.txt</a>.</p>
         </main>
       </noscript>

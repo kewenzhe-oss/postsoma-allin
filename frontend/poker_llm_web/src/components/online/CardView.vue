@@ -1,22 +1,28 @@
 <template>
   <!-- Face-down card -->
-  <div v-if="!visible" class="card-view card-back">
+  <div v-if="!visible" class="card-view card-back" role="img" :aria-label="hiddenCardLabel">
     <div class="back-pattern"></div>
   </div>
 
   <!-- Fallback "?" card for invalid card data -->
-  <div v-else-if="!card.valid" class="card-view card-unknown">
+  <div v-else-if="!card.valid" class="card-view card-unknown" role="img" :aria-label="unknownCardLabel">
     <span class="unknown-rank">?</span>
   </div>
 
   <!-- Normal face-up card -->
-  <div v-else class="card-view card-face" :class="[card.color, { 'is-highlighted': highlighted }]">
-    <div class="card-corner top-left">
+  <div
+    v-else
+    class="card-view card-face"
+    :class="[card.color, { 'is-highlighted': highlighted }]"
+    role="img"
+    :aria-label="cardAriaLabel"
+  >
+    <div class="card-corner top-left" aria-hidden="true">
       <div class="corner-rank">{{ card.rank }}</div>
       <div class="corner-suit">{{ card.suitSymbol }}</div>
     </div>
-    <div class="card-center-suit">{{ card.suitSymbol }}</div>
-    <div class="card-corner bottom-right">
+    <div class="card-center-suit" aria-hidden="true">{{ card.suitSymbol }}</div>
+    <div class="card-corner bottom-right" aria-hidden="true">
       <div class="corner-rank">{{ card.rank }}</div>
       <div class="corner-suit">{{ card.suitSymbol }}</div>
     </div>
@@ -25,6 +31,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { isZh } from '@/i18n/locale.js'
 import { normalizeCard } from '@/utils/cardFormat'
 
 const props = defineProps({
@@ -55,6 +62,18 @@ const props = defineProps({
 })
 
 const card = computed(() => normalizeCard(props.cardStr))
+const hiddenCardLabel = computed(() => isZh.value ? '盖牌' : 'Hidden card')
+const unknownCardLabel = computed(() => isZh.value ? '未知牌' : 'Unknown card')
+const cardAriaLabel = computed(() => {
+  if (!card.value.valid) return unknownCardLabel.value
+  const suitNames = isZh.value
+    ? { spades: '黑桃', hearts: '红心', diamonds: '方块', clubs: '梅花' }
+    : { spades: 'spades', hearts: 'hearts', diamonds: 'diamonds', clubs: 'clubs' }
+  const suit = suitNames[card.value.suit] || card.value.suitSymbol
+  return isZh.value
+    ? `${suit} ${card.value.rank}`
+    : `${card.value.rank} of ${suit}`
+})
 </script>
 
 <style scoped>

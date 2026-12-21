@@ -77,8 +77,8 @@
       </el-collapse>
 
       <div v-if="onlineStore.allHands.length === 0" class="empty-history">
-        <span class="empty-icon">&#9824;</span>
-        <p>{{ isZh ? '等待第一手发牌…' : 'Waiting for the first hand...' }}</p>
+        <span class="empty-icon" aria-hidden="true">&#9824;</span>
+        <p>{{ isZh ? '等待第一手发牌…' : 'Waiting for the first hand…' }}</p>
       </div>
     </div>
   </div>
@@ -236,6 +236,8 @@ function formatStreetName(name) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   padding: 0.4rem 0.6rem;
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid rgba(245, 158, 11, 0.3);
@@ -249,15 +251,16 @@ function formatStreetName(name) {
 }
 
 .jump-live-btn {
+  min-height: 44px;
   background: #f59e0b;
   color: #0f172a;
   border: none;
   font-size: 0.72rem;
   font-weight: 700;
-  padding: 3px 8px;
+  padding: 0.35rem 0.75rem;
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, transform 0.2s ease;
 }
 
 .jump-live-btn:hover {
@@ -283,9 +286,10 @@ function formatStreetName(name) {
   margin-bottom: 0.35rem;
   padding: 0.6rem 0.75rem;
   height: auto;
-  min-height: 40px;
+  min-height: 44px;
   color: #e2e8f0;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 :deep(.el-collapse-item__header:hover) {
@@ -464,7 +468,7 @@ function formatStreetName(name) {
 
 .slide-fade-enter-active,
 .slide-fade-leave-active {
-  transition: all 0.25s ease;
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
 .slide-fade-enter-from,

@@ -182,10 +182,12 @@ export const evaluatePreflopAction = (trainingHand, action) => {
     followsPrimaryTendency,
     isInMix,
     alignment,
-    isMistakeCandidate: !followsPrimaryTendency
+    isMistakeCandidate: alignment === 'baseline_deviation'
   })
 }
 
-export const getActionLabel = (action) => (
-  PREFLOP_TRAINING_ACTIONS.find(({ id }) => id === action)?.label || action
-)
+export const getActionLabel = (action, locale = 'en') => {
+  const item = PREFLOP_TRAINING_ACTIONS.find(({ id }) => id === action)
+  if (!item) return action
+  return String(locale).toLowerCase().startsWith('zh') ? item.labelZh : item.label
+}

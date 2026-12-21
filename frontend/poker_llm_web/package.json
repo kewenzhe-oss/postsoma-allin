@@ -8,6 +8,7 @@
     "generate:seo": "node scripts/generate-seo-assets.mjs",
     "build": "npm run generate:seo && vite build && node scripts/generate-static-seo-pages.mjs",
     "preview": "vite preview",
+    "check": "node scripts/run-checks.mjs",
     "check:pot-odds": "node scripts/check-pot-odds.mjs",
     "check:decision-learning": "node scripts/check-decision-learning.mjs",
     "check:learning-review": "node scripts/check-learning-review.mjs",

@@ -8,6 +8,9 @@
       'is-opponent': isOpponent,
       'is-revealed': isOpponent && holeCards && holeCards.length > 0
     }"
+    role="group"
+    :aria-label="seatAriaLabel"
+    :aria-current="isCurrentTurn ? 'true' : undefined"
   >
     <!-- ── Cards area ──────────────────────────────── -->
     <!--
@@ -42,7 +45,7 @@
         <span class="blind-tag" :class="isDealer ? 'is-sb' : 'is-bb'" :title="isDealer ? 'Small Blind' : 'Big Blind'">
           {{ isDealer ? 'SB' : 'BB' }}
         </span>
-        <span class="ai-badge" v-if="player.player_id === 'ai_seat'" title="AI Opponent">AI</span>
+        <span class="ai-badge" v-if="player.player_id?.startsWith('ai')" title="AI Opponent">AI</span>
         <span class="name">{{ player.display_name }}</span>
       </div>
       <div class="chips-row">
@@ -118,6 +121,38 @@ const isCardHighlighted = (cardStr) => {
     return hNorm.valid && hNorm.code === norm.code
   })
 }
+
+const seatAriaLabel = computed(() => {
+  const parts = []
+  const name = props.player.display_name || props.player.player_id
+  parts.push(isZh.value ? `${name}，${props.player.chips} 筹码` : `${name}, ${props.player.chips} chips`)
+
+  if (String(props.player.player_id || '').startsWith('ai')) {
+    parts.push(isZh.value ? 'AI 对手' : 'AI opponent')
+  }
+  parts.push(props.isDealer
+    ? (isZh.value ? '庄家兼小盲' : 'dealer and small blind')
+    : (isZh.value ? '大盲' : 'big blind'))
+  if (props.player.bet_in_round > 0) {
+    parts.push(isZh.value ? `本轮已投入 ${props.player.bet_in_round}` : `${props.player.bet_in_round} bet this round`)
+  }
+
+  if (props.resultLabel) {
+    parts.push(props.resultLabel)
+  } else if (props.player.folded) {
+    parts.push(isZh.value ? '已弃牌' : 'folded')
+  } else if (props.player.all_in) {
+    parts.push(isZh.value ? '全押' : 'all in')
+  } else if (props.isOpponent && props.holeCards?.length) {
+    parts.push(isZh.value ? '已亮牌' : 'cards revealed')
+  } else if (props.isCurrentTurn) {
+    parts.push(props.isOpponent
+      ? (isZh.value ? '正在行动' : 'acting')
+      : (isZh.value ? '轮到你行动' : 'your turn'))
+  }
+
+  return parts.join(isZh.value ? '，' : ', ')
+})
 
 // Always show card area — folded seats show greyed-out backs still
 const shouldShowCards = computed(() => true)

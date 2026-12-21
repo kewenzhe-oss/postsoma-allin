@@ -14,3 +14,10 @@
 
 ## 说明
 当前主工程已全面迁移至基于 FastAPI + WebSocket + Vue 3 的实时对战架构（见 `online/` 与 `frontend/poker_llm_web/`）。本目录代码仅作历史演进与算法对比参考，不影响 Web 线上生产服务。
+
+从仓库根目录安装 Python 依赖，并使用模块入口启动。模拟器会读取环境中的服务商配置，运行对局会调用相应服务。
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 -m archive.legacy_cli.main
+```

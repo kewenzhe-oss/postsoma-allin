@@ -79,7 +79,7 @@
               :aria-pressed="evaluation?.action === action.id"
               @click="selectAction(action.id)"
             >
-              <span>{{ action.label }}</span>
+              <span>{{ actionLabel(action.id) }}</span>
               <em v-if="evaluation && followupsComplete">{{ currentHand.baseline.frequencies[action.id] }}%</em>
             </button>
           </div>
@@ -158,7 +158,7 @@
             :key="action.id"
             :class="{ dominant: currentHand.baseline.primaryActions.includes(action.id) }"
           >
-            {{ action.label }} <strong>{{ currentHand.baseline.frequencies[action.id] }}%</strong>
+            {{ actionLabel(action.id) }} <strong>{{ currentHand.baseline.frequencies[action.id] }}%</strong>
           </span>
         </div>
 
@@ -189,7 +189,7 @@
 
     <section v-else class="session-complete" aria-live="polite">
       <span class="section-kicker">{{ copy.completeKicker }}</span>
-      <h3>{{ session.mode === 'mistakes' ? copy.reviewComplete : copy.practiceComplete }}</h3>
+      <h3>{{ sessionCompleteTitle }}</h3>
       <p>{{ copy.completeBoundary }}</p>
 
       <div class="score-grid">
@@ -236,7 +236,17 @@
       />
     </section>
 
-    <p class="data-note">{{ isZh ? '尚需复习：理由' : 'Unresolved: reasons' }} {{ storageState.skillMistakes.reason.length }} · {{ isZh ? '条件变化' : 'Changed conditions' }} {{ storageState.skillMistakes.variation.length }} · {{ isZh ? '作答逐项保存在此浏览器' : 'Answers saved by skill in this browser' }}</p>
+    <div class="data-note-row">
+      <p class="data-note-copy">{{ isZh ? '尚需复习：理由' : 'Unresolved: reasons' }} {{ storageState.skillMistakes.reason.length }} · {{ isZh ? '条件变化' : 'Changed conditions' }} {{ storageState.skillMistakes.variation.length }} · {{ isZh ? '作答逐项保存在此浏览器' : 'Answers saved by skill in this browser' }}<span v-if="pendingActionCount > 0"> · {{ copy.pendingSummary(pendingActionCount) }}</span></p>
+      <button
+        v-if="pendingActionCount > 0"
+        type="button"
+        class="secondary-button pending-review-button"
+        @click="startPendingActionSession"
+      >
+        {{ copy.reanswerPending(pendingActionCount) }}
+      </button>
+    </div>
     <footer class="data-note">
       <span>{{ copy.rangeData }}: hu-btn-rfi-100bb-v1</span>
       <span>{{ copy.localRecord }}: postsoma_preflop_training_v1</span>
@@ -253,7 +263,8 @@ import { getPreflopExplanation } from '@/training/explanations/preflop-explanati
 import {
   createPreflopSession,
   evaluatePreflopAction,
-  getActionLabel
+  getActionLabel,
+  PREFLOP_SESSION_HAND_COUNT
 } from '@/utils/training/preflopTraining.js'
 import {
   loadPreflopTrainingState,
@@ -309,10 +320,13 @@ const COPY = Object.freeze({
     viewResults: 'View session results',
     nextHand: 'Next hand',
     fullRange: 'View full range',
-    reviewCandidates: 'Review action and reasoning candidates',
+    reviewCandidates: 'Review outside-mix and reasoning candidates',
     completeKicker: 'SESSION COMPLETE',
-    reviewComplete: 'Outside-mix review finished',
+    reviewComplete: 'Outside-mix and reasoning review finished',
     practiceComplete: 'Baseline practice complete',
+    noPendingCandidates: 'No pending action answers need review',
+    pendingSummary: (count) => `${count} earlier action ${count === 1 ? 'answer needs' : 'answers need'} re-answering`,
+    reanswerPending: (count) => `Re-answer pending actions (${count})`,
     completeBoundary: 'This summary measures alignment with baseline-v1’s main tendency—not poker truth and not hand results.',
     mainTendency: 'Main tendency',
     inMix: 'Supported mix',
@@ -322,7 +336,7 @@ const COPY = Object.freeze({
     rangeData: 'Range',
     localRecord: 'Local record',
     standardMode: 'Baseline practice',
-    mistakeMode: 'Outside-mix review',
+    mistakeMode: 'Outside-mix and reasoning review',
     primaryTitle: 'Matches the main tendency',
     mixedTitle: 'Supported mixed action, below the main tendency',
     deviationTitle: 'Outside this baseline mix',
@@ -359,10 +373,13 @@ const COPY = Object.freeze({
     viewResults: '查看本轮结果',
     nextHand: '再来一手',
     fullRange: '查看完整范围',
-    reviewCandidates: '复习行动与理由候选',
+    reviewCandidates: '复习范围外与理由候选',
     completeKicker: '本轮完成',
-    reviewComplete: '范围外候选复习完成',
+    reviewComplete: '范围外与理由候选复习完成',
     practiceComplete: 'Baseline 参考练习完成',
+    noPendingCandidates: '没有待重新作答的行动记录',
+    pendingSummary: (count) => `${count} 笔较早的行动记录需要重新作答`,
+    reanswerPending: (count) => `重新作答待确认行动（${count}）`,
     completeBoundary: '这里统计与 baseline-v1 主要倾向的一致程度，不代表扑克真值或单手结果。',
     mainTendency: '主要倾向',
     inMix: '混合行动可接受',
@@ -372,7 +389,7 @@ const COPY = Object.freeze({
     rangeData: '范围数据',
     localRecord: '本地记录',
     standardMode: '参考练习',
-    mistakeMode: '复习行动与理由候选',
+    mistakeMode: '范围外与理由复习',
     primaryTitle: '符合主要倾向',
     mixedTitle: 'Baseline 支持的混合行动，但不是主要倾向',
     deviationTitle: '超出当前 baseline 混合范围',
@@ -381,9 +398,12 @@ const COPY = Object.freeze({
 })
 
 const copy = computed(() => COPY[isZh.value ? 'zh' : 'en'])
+const uiLocale = computed(() => isZh.value ? 'zh' : 'en')
+const actionLabel = (action) => getActionLabel(action, uiLocale.value)
 
 const currentHand = computed(() => session.value.hands[currentIndex.value])
 const mistakeCount = computed(() => storageState.value.mistakeHands.length)
+const pendingActionCount = computed(() => storageState.value.pendingActionHands.length)
 const isLastHand = computed(() => currentIndex.value === session.value.hands.length - 1)
 const progressPercent = computed(() => {
   if (phase.value === 'intro') return 0
@@ -392,11 +412,14 @@ const progressPercent = computed(() => {
 const sessionModeLabel = computed(() => (
   session.value.mode === 'mistakes' ? copy.value.mistakeMode : copy.value.standardMode
 ))
+const sessionCompleteTitle = computed(() => (
+  session.value.mode === 'mistakes' ? copy.value.reviewComplete : copy.value.practiceComplete
+))
 const explanation = computed(() => getPreflopExplanation(currentHand.value.explanationKey))
 const localizedExplanation = computed(() => explanation.value[isZh.value ? 'zh' : 'en'])
 const primaryActionSummary = computed(() => (
   currentHand.value.baseline.primaryActions
-    .map((action) => `${getActionLabel(action)} ${currentHand.value.baseline.frequencies[action]}%`)
+    .map((action) => `${actionLabel(action)} ${currentHand.value.baseline.frequencies[action]}%`)
     .join(' / ')
 ))
 const feedbackTitle = computed(() => {
@@ -417,20 +440,18 @@ const feedbackCopy = computed(() => {
         : 'This hand has no single dominant line in baseline-v1; your choice matches one of the joint-highest frequencies.'
     }
     return isZh.value
-      ? `${getActionLabel(evaluation.value.action)} 是 baseline-v1 中最高频的倾向，频率为 ${evaluation.value.chosenFrequency}%。`
-      : `${getActionLabel(evaluation.value.action)} is the highest-frequency tendency at ${evaluation.value.chosenFrequency}% in baseline-v1.`
+      ? `${actionLabel(evaluation.value.action)} 是 baseline-v1 中最高频的倾向，频率为 ${evaluation.value.chosenFrequency}%。`
+      : `${actionLabel(evaluation.value.action)} is the highest-frequency tendency at ${evaluation.value.chosenFrequency}% in baseline-v1.`
   }
   if (evaluation.value.alignment === 'acceptable_mix') {
     return isZh.value
-      ? `${getActionLabel(evaluation.value.action)} 的频率为 ${evaluation.value.chosenFrequency}%，属于可接受混合行动，但低于主要倾向。`
-      : `${getActionLabel(evaluation.value.action)} appears at ${evaluation.value.chosenFrequency}%, so it is inside the mix but below the main tendency.`
+      ? `${actionLabel(evaluation.value.action)} 的频率为 ${evaluation.value.chosenFrequency}%，属于可接受混合行动，但低于主要倾向。`
+      : `${actionLabel(evaluation.value.action)} appears at ${evaluation.value.chosenFrequency}%, so it is inside the mix but below the main tendency.`
   }
   return isZh.value
-    ? `baseline-v1 在这里给 ${getActionLabel(evaluation.value.action)} 的频率为 0%。请把它当作复习信号，而不是绝对扑克裁决。`
-    : `baseline-v1 assigns 0% to ${getActionLabel(evaluation.value.action)} here. Treat this as a review signal, not an absolute poker verdict.`
+    ? `baseline-v1 在这里给 ${actionLabel(evaluation.value.action)} 的频率为 0%。请把它当作复习信号，而不是绝对扑克裁决。`
+    : `baseline-v1 assigns 0% to ${actionLabel(evaluation.value.action)} here. Treat this as a review signal, not an absolute poker verdict.`
 })
-
-const actionLabel = (action) => getActionLabel(action)
 
 const focusFirstAction = () => {
   nextTick(() => actionButtons.value[0]?.focus())
@@ -469,6 +490,24 @@ const startMistakeSession = () => {
     seed: Date.now(),
     mode: 'mistakes',
     handPool: latestState.mistakeHands
+  })
+  resetSessionState()
+}
+
+const startPendingActionSession = () => {
+  const latestState = loadPreflopTrainingState()
+  storageState.value = latestState
+
+  if (!latestState.pendingActionHands.length) {
+    mistakeNotice.value = copy.value.noPendingCandidates
+    return
+  }
+
+  session.value = createPreflopSession({
+    seed: Date.now(),
+    mode: 'mistakes',
+    handPool: latestState.pendingActionHands,
+    count: Math.min(PREFLOP_SESSION_HAND_COUNT, latestState.pendingActionHands.length)
   })
   resetSessionState()
 }

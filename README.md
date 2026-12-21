@@ -39,8 +39,6 @@ POSTSOMA · ALLIN 是一个开源的扑克决策思考工具。它通过 **Hand 
 - **牌面变化练习**：12 道转牌成牌判断题，每轮 6 题；保持手牌与翻牌不变，只替换转牌，覆盖同花、顺子、牌面配对、高张与空白牌。牌型使用现有 evaluator 验证，支持独立错题记录，不提供未经核验的下注频率。
 - **主动下注价格**：12 道零摊牌权益的河牌数学题，每轮 6 题；区分诈唬保本弃牌率与跟注权益门槛，比较弃牌率变化后的下注 EV。两项工具分别保存本地作答和错题。
 - **Explorer**：观察 Hero Hand、Flop、成牌、听牌命中概率、牌面纹理与简化价格实验。
-- **Scenario Library**：以可重放 seed、证据等级和透明调度组织现有可信概念；不伪造完整牌局 continuation。
-
 - **下注目的与相对牌力**：同一手顶对面对三个假设范围，六问串联价值来源、过牌收益、信息缺口与五问回顾；仅在当前案例内作答，不新增持久化记录。
 
 ### Apply · 应用五问
@@ -58,10 +56,11 @@ POSTSOMA · ALLIN 是一个开源的扑克决策思考工具。它通过 **Hand 
 | `hu-btn-rfi-100bb-v1` / `baseline-v1` | 内部版本化训练参考 | 仅适用于 Heads-up · SB/Button · 100 BB · Unopened Pot · Open 2.5 BB；不是 Solver 输出，不适用于 6-max、MTT、BB defend 或其它 stack/rake/open size |
 | `pot-odds-catalog-v2`（保留原 `pot-odds-v1` 8 题） | 可验证数学事实 + 冻结题设 | 32 题，每轮 8 题；Hero equity 是题目给定假设，不是系统根据牌面或对手范围计算出的真实 equity |
 | Explorer 的 outs / Rule of 2/4 | 概念提示 | 听牌命中概率不等于对对手范围的真实 equity，不能单独裁定 Call/Fold |
-| Scenario Library | 现有真值的可追溯编排 | Price Bridge 是独立概念迁移，不是该手牌的真实后续策略 |
 | Friend / BYOK AI | 自由对局结果与解释 | 不覆盖数学事实，也不构成权威策略评分 |
 
 更完整的机器可读说明见 [llms-full.txt](frontend/poker_llm_web/public/llms-full.txt)。
+
+Scenario Library 的版本化题包和校验脚本已纳入仓库，公开入口尚待上线。
 
 ## 技术架构
 
@@ -96,10 +95,8 @@ Poker/
 ├── online/                       # FastAPI 房间、WebSocket、AI provider 与牌桌 session
 ├── tests/                        # 在线引擎和 API 回归测试
 ├── docs/                         # API / WebSocket 与架构说明
-├── prompt/                       # Legacy CLI prompt 模板
-├── poker_engine.py               # 传统扑克引擎
-├── game_controller.py            # Legacy CLI 对局控制器
-├── main.py                       # Legacy 多 AI 命令行入口
+├── archive/legacy_cli/           # 已归档的多 AI CLI 和提示词模板
+├── poker_engine.py               # 在线对局与旧 CLI 共用的扑克引擎
 ├── requirements.txt              # Python 运行依赖
 └── LICENSE                       # MIT License
 ```
@@ -156,16 +153,9 @@ VITE_API_URL=http://localhost:8000
 
 健康检查：`http://localhost:8000/health`。
 
-### 4. 可选：Legacy CLI 多 AI 对局
+### 4. 已归档的 Legacy CLI
 
-复制环境变量示例并填入自己拥有的 provider 凭证：
-
-```bash
-cp .env.example .env
-python3 main.py
-```
-
-不要提交 `.env` 或任何 API Key。训练工具本身不依赖 LLM；只有 BYOK 自由对局和 Legacy CLI 会调用模型服务。
+原版模拟器位于 [archive/legacy_cli](archive/legacy_cli/README.md)。Web 开发使用 FastAPI 和 Vite。
 
 ## 前端命令
 
@@ -176,6 +166,7 @@ python3 main.py
 | `npm run dev` | 启动 Vite 开发服务器 |
 | `npm run build` | 生成 SEO 资产、构建前端并生成 `/about/` 静态入口 |
 | `npm run preview` | 预览生产构建 |
+| `npm run check` | 运行完整前端校验 |
 | `npm run check:preflop-range` | 校验 169 手牌、频率、矩阵坐标与解释映射 |
 | `npm run check:pot-odds` | 校验 Pot Odds 公式、EV 边界和固定题库 |
 | `npm run check:decision-learning` | 校验引导案例 EV、单条件变化、行动门槛与双语追问 |
@@ -194,7 +185,9 @@ python3 -m pytest
 ## BYOK、隐私与安全
 
 - 训练答案、语言偏好和复习记录保存在浏览器 localStorage / sessionStorage；当前没有学习账户数据库。
-- BYOK 配置可包含缓存在浏览器 localStorage 的 API Key。连接测试与 AI 对局会把该凭证传给 POSTSOMA 后端和所选 provider。
+- BYOK API Key 在使用期间保存在浏览器内存中。连接测试与 AI 对局会把凭证传给 POSTSOMA 后端和所选 provider。浏览器存储可保留不含密钥的 provider 设置。
+- 默认支持内建 HTTPS 站点。部署方可通过逗号分隔的 `BYOK_ALLOWED_HOSTS` 核准可信自定义端点，并在网络层限制服务出站。
+- GA4 和 Umami 接收页面类别与清理后的来源网址。应用发出的页面浏览事件会移除邀请识别码、查询参数和片段。
 - 房间 token 与实时状态属于运行数据，不写入 sitemap、JSON-LD 或 `llms.txt`。
 - 当前房间状态保存在服务器内存中，不承诺跨重启恢复。
 - 开发或部署时应限制 `ALLOWED_ORIGINS`，使用 HTTPS/WSS，并避免在日志中输出 API Key 或玩家 token。

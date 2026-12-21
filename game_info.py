@@ -14,6 +14,8 @@ class GameAction:
     pot: int = 0
     player_chips: int = 0
     behavior: str = ''
+    # Raise-To 目标总注额；保留旧 amount（本街实际追加筹码）兼容
+    raise_to: Optional[int] = None
 
 
 @dataclass

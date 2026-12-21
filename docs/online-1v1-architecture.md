@@ -1,5 +1,7 @@
 # Online 1v1 & BYOK AI Poker Architecture
 
+本文記錄線上模式的原始設計。現行 HTTP、WebSocket 訊息和房間生命週期請見 [線上對局協議](api-ws-contract.md)。
+
 ## 1. 現有 Module 分析
 
 經過對 `poker_LLM` 原始碼的審計，現有模組主要是為了**本地同步、多 AI 對戰**設計，缺乏異步、網路連線及狀態持久化的能力。
@@ -84,7 +86,10 @@
     *   絕對不寫入任何 Application Log (`logger.info` 禁止印出 api_key)。
     *   絕對不可透過 WebSocket Broadcast 到前端 (即使是擁有該 key 的房主)。
 *   **Base URL Validation**:
-    *   對 BYOK 傳入的 `base_url` 進行簡單驗證，防止 SSRF 攻擊 (如禁止請求內網 IP `127.0.0.1`, `10.x.x.x`)。
+    *   連線測試、AI 決策與回顧共用 HTTPS 端點政策。部署方可用 `BYOK_ALLOWED_HOSTS` 核准可信的完整主機名稱，並在網路層限制出站。代理設定和重導向不參與 provider 請求。
+    *   瀏覽器在使用期間以記憶體保存金鑰。部署時應在反向代理和託管平台的存取日誌中移除 WebSocket 查詢參數。
+*   **網站遙測**：
+    *   應用以清理後的頁面類別和來源網址發送頁面瀏覽事件。部署方應在 GA4 管理介面關閉重複的自動頁面瀏覽追蹤，並透過 `VITE_GA_LINKER_DOMAINS` 指定獲准跨網域歸因的站點。
 
 ## 6. 實作階段
 

@@ -10,12 +10,23 @@
         <!-- Step 1: Basic Info -->
         <div class="form-group">
           <label>{{ copy.displayName }}</label>
-          <el-input v-model="displayName" :placeholder="copy.namePlaceholder" class="panel-input" />
+          <el-input
+            v-model="displayName"
+            :placeholder="copy.namePlaceholder"
+            :aria-label="copy.displayName"
+            class="panel-input"
+          />
         </div>
 
         <div class="form-group">
           <label>{{ copy.aiProvider }}</label>
-          <el-select v-model="aiProvider" :placeholder="copy.providerPlaceholder" class="panel-input full-width" @change="onProviderChange">
+          <el-select
+            v-model="aiProvider"
+            :placeholder="copy.providerPlaceholder"
+            :aria-label="copy.aiProvider"
+            class="panel-input full-width"
+            @change="onProviderChange"
+          >
             <el-option label="OpenAI" value="openai" />
             <el-option label="DeepSeek" value="deepseek" />
             <el-option label="OpenRouter" value="openrouter" />
@@ -40,16 +51,18 @@
                   {{ copy.clearKey }}
                 </button>
               </div>
-              <el-input 
-                v-model="aiKey" 
-                type="password" 
-                :placeholder="apiKeyPlaceholder" 
-                show-password 
-                class="panel-input" 
-                @input="invalidateConnection" 
+              <el-input
+                v-model="aiKey"
+                type="password"
+                :placeholder="apiKeyPlaceholder"
+                :aria-label="apiKeyLabel"
+                show-password
+                class="panel-input"
+                @input="invalidateValidation"
               />
+              <p class="field-hint">{{ copy.keyNotStoredHint }}</p>
             </div>
-            
+
             <!-- Step 3: Advanced Config Toggle -->
             <button
               type="button"
@@ -69,7 +82,13 @@
               <div v-show="showAdvanced" class="advanced-config">
                 <div class="form-group">
                   <label>Model</label>
-                  <el-input v-model="aiModel" :placeholder="modelPlaceholder" class="panel-input" @input="invalidateConnection" />
+                  <el-input
+                    v-model="aiModel"
+                    :placeholder="modelPlaceholder"
+                    aria-label="Model"
+                    class="panel-input"
+                    @input="invalidateValidation"
+                  />
                   <div v-if="modelPresets.length" class="model-presets">
                     <button
                       v-for="preset in modelPresets"
@@ -83,19 +102,24 @@
                     </button>
                   </div>
                 </div>
-                
+
                 <div class="form-group">
                   <label>Base URL / Endpoint {{ aiProvider === 'custom' ? copy.required : copy.optional }}</label>
                   <el-input
                     v-model="aiBaseUrl"
                     :placeholder="defaultBaseUrlHint"
+                    :aria-label="isZh ? 'Base URL 或端点' : 'Base URL or endpoint'"
                     class="panel-input"
-                    @input="invalidateConnection"
+                    @input="onBaseUrlInput"
                   >
                     <template #prefix><el-icon class="url-prefix-icon"><Link /></el-icon></template>
                   </el-input>
                   <p class="field-hint">
-                    {{ aiProvider === 'custom' ? copy.endpointHint : copy.officialApiHint }}
+                    {{ aiProvider === 'custom' ? copy.customEndpointHint : copy.officialApiHint }}
+                  </p>
+                  <p class="field-hint">{{ copy.endpointChangeHint }}</p>
+                  <p v-if="endpointPolicyError" class="field-hint field-hint-error" role="alert">
+                    {{ endpointPolicyError }}
                   </p>
                 </div>
               </div>
@@ -124,22 +148,22 @@
             </div>
 
             <div class="button-group">
-              <el-button 
-                type="info" 
-                plain 
+              <el-button
+                type="info"
+                plain
                 class="test-btn"
-                @click="handleTestConnection" 
+                @click="handleTestConnection"
                 :loading="activeAction === 'test'"
                 :disabled="!canTest || isBusy"
               >
                 {{ copy.testConnection }}
               </el-button>
-              
-              <el-button 
-                type="success" 
+
+              <el-button
+                type="success"
                 class="start-btn panel-btn"
-                @click="handleStartMatch" 
-                :loading="activeAction === 'start' || startingMatch" 
+                @click="handleStartMatch"
+                :loading="activeAction === 'start' || startingMatch"
                 :disabled="!canTest || isBusy"
               >
                 {{ validationState.status === 'success' ? copy.startMatch : copy.verifyAndStart }}
@@ -153,15 +177,31 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { useOnlineStore } from '@/stores/online'
+import {
+  useOnlineStore,
+  classifyByokError,
+  describeOnlineError,
+  isByokPolicyError
+} from '@/stores/online'
+import { scrubLegacyByokStorage } from '@/services/byokStorage.js'
 import { ElMessage } from 'element-plus'
 import { Setting, CaretRight, Link } from '@element-plus/icons-vue'
 import { isZh } from '@/i18n/locale.js'
 
 const router = useRouter()
 const onlineStore = useOnlineStore()
+
+const KNOWN_PROVIDERS = ['openai', 'deepseek', 'openrouter', 'qwen', 'gemini', 'custom']
+const DEFAULT_MODELS = {
+  openai: 'gpt-4o-mini',
+  deepseek: 'deepseek-chat',
+  openrouter: 'openai/gpt-4o-mini',
+  qwen: 'qwen-plus',
+  gemini: 'gemini-3.5-flash-lite'
+}
+const RETIRED_GEMINI_PRESETS = new Set(['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash'])
 
 // State
 const displayName = ref('Player 1')
@@ -175,9 +215,14 @@ const startingMatch = ref(false)
 const activeAction = ref(null)
 const validationState = ref({
   status: 'idle', // 'idle' | 'testing' | 'success' | 'error'
-  errorMessage: null
+  errorCode: null,
+  errorMessage: null,
+  signature: null
 })
 const isBusy = computed(() => activeAction.value !== null || startingMatch.value)
+
+let validationRequestId = 0
+let validationController = null
 
 const copy = computed(() => isZh.value
   ? {
@@ -191,14 +236,16 @@ const copy = computed(() => isZh.value
       connectionDetails: '连接详情',
       required: '（必填）',
       optional: '（可选）',
-      endpointHint: '填写完整的 completions endpoint URL',
-      officialApiHint: '留空则使用官方 API',
+      customEndpointHint: 'BYOK 请求由站方服务器代发。为避免服务器被用来存取内网或任意第三方服务，只允许站方核准的 HTTPS 主机（标准 443 端口，不含账号信息或 URL 片段）。',
+      officialApiHint: '留空则使用官方 API；代理地址同样受站方 HTTPS 主机白名单保护。',
+      endpointChangeHint: '更改 Provider 或端点会清空已填写的 API Key 与验证结果。',
+      keyNotStoredHint: '为安全起见，API Key 只保留在当前页面内存中，不会写入浏览器存储；刷新后需重新填写。',
       connectionVerified: '连接验证成功',
       connectionFailed: '连接失败',
       testConnection: '测试连接',
       startMatch: '开始对局',
       verifyAndStart: '验证并开始对局',
-      clearKey: '清除已存密钥',
+      clearKey: '清除密钥',
       defaultModel: '默认模型',
       nameRequired: '请输入显示名称。',
       verifyFirst: '请先测试连接。',
@@ -217,14 +264,16 @@ const copy = computed(() => isZh.value
       connectionDetails: 'Connection details',
       required: '(Required)',
       optional: '(Optional)',
-      endpointHint: 'Full completions endpoint URL',
-      officialApiHint: 'Leave blank to use official API',
+      customEndpointHint: 'The site server sends BYOK requests. To keep it from reaching private networks or arbitrary third-party services, only site-approved HTTPS hosts are accepted on the standard port, with no credentials or fragments.',
+      officialApiHint: 'Leave blank to use the official API. Proxy URLs are also protected by the site HTTPS host allowlist.',
+      endpointChangeHint: 'Changing the provider or endpoint clears the entered API key and verification result.',
+      keyNotStoredHint: 'For security, your API key stays in page memory only and is never written to browser storage. Re-enter it after a refresh.',
       connectionVerified: 'Connection Verified',
       connectionFailed: 'Connection Failed',
       testConnection: 'Test Connection',
       startMatch: 'Start Match',
       verifyAndStart: 'Verify & Start Match',
-      clearKey: 'Clear saved key',
+      clearKey: 'Clear key',
       defaultModel: 'Default model',
       nameRequired: 'Display name is required.',
       verifyFirst: 'Please test connection first.',
@@ -233,26 +282,35 @@ const copy = computed(() => isZh.value
       customEndpoint: 'Custom endpoint URL'
     })
 
-// Load cached config on mount
+// Load non-sensitive cached preferences on mount; legacy keys are scrubbed first.
 onMounted(() => {
   displayName.value = localStorage.getItem('poker_hva_name') || 'Player 1'
-  const cachedConfig = localStorage.getItem('poker_ai_config')
-  if (cachedConfig) {
-    try {
+  scrubLegacyByokStorage()
+  try {
+    const cachedConfig = localStorage.getItem('poker_ai_config')
+    if (cachedConfig) {
       const parsed = JSON.parse(cachedConfig)
-      aiProvider.value = parsed.provider || ''
-      aiModel.value = parsed.model || ''
-      // Never cache API key for security reasons, or decide based on security policy.
-      // Given BYOK, we'll cache it in localStorage for convenience, as it's a frontend-only app.
-      aiKey.value = parsed.apiKey || '' 
-      aiBaseUrl.value = parsed.baseUrl || ''
-      
-      if (aiProvider.value === 'custom') {
-        showAdvanced.value = true
-      }
-    } catch (e) {
-      console.error("Failed to parse cached AI config")
+      const provider = typeof parsed?.provider === 'string' && KNOWN_PROVIDERS.includes(parsed.provider)
+        ? parsed.provider
+        : ''
+      aiProvider.value = provider
+      const cachedModel = provider && typeof parsed?.model === 'string' ? parsed.model : ''
+      aiModel.value = provider === 'gemini' && RETIRED_GEMINI_PRESETS.has(cachedModel)
+        ? DEFAULT_MODELS.gemini
+        : cachedModel
+      if (provider === 'custom') showAdvanced.value = true
     }
+  } catch {
+    aiProvider.value = ''
+    aiModel.value = ''
+  }
+})
+
+onBeforeUnmount(() => {
+  validationRequestId += 1
+  if (validationController) {
+    try { validationController.abort() } catch {}
+    validationController = null
   }
 })
 
@@ -266,7 +324,7 @@ const modelPlaceholder = computed(() => {
     deepseek: 'e.g. deepseek-chat',
     openrouter: 'e.g. openai/gpt-4o',
     qwen: 'e.g. qwen-plus',
-    gemini: 'e.g. gemini-1.5-flash',
+    gemini: `e.g. ${DEFAULT_MODELS.gemini}`,
     custom: 'Model name'
   }
   return hints[aiProvider.value] || 'Model name'
@@ -278,27 +336,20 @@ const modelPresets = computed(() => {
     deepseek: ['deepseek-chat', 'deepseek-reasoner'],
     openrouter: ['openai/gpt-4o-mini', 'deepseek/deepseek-chat', 'anthropic/claude-3.5-haiku'],
     qwen: ['qwen-plus', 'qwen-max', 'qwen-turbo'],
-    gemini: ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash']
+    gemini: [DEFAULT_MODELS.gemini, 'gemini-3.8-flash']
   }
   return presets[aiProvider.value] || []
 })
 
 const selectModelPreset = (preset) => {
   aiModel.value = preset
-  invalidateConnection()
+  invalidateValidation()
 }
 
 const clearSavedKey = () => {
   aiKey.value = ''
-  invalidateConnection()
-  try {
-    const cached = localStorage.getItem('poker_ai_config')
-    if (cached) {
-      const parsed = JSON.parse(cached)
-      delete parsed.apiKey
-      localStorage.setItem('poker_ai_config', JSON.stringify(parsed))
-    }
-  } catch {}
+  invalidateValidation()
+  cacheNonSensitiveConfig()
 }
 
 const defaultBaseUrlHint = computed(() => {
@@ -312,34 +363,71 @@ const defaultBaseUrlHint = computed(() => {
   return defaults[aiProvider.value] || copy.value.customEndpoint
 })
 
+const trimmedBaseUrl = computed(() => aiBaseUrl.value.trim())
+
+// Mirror the backend policy: HTTPS on the standard port, no credentials/fragments.
+const validateEndpointUrl = (raw) => {
+  const value = String(raw || '').trim()
+  if (!value) return ''
+  if (/[\u0000-\u0020\u007f\\]/.test(value)) return 'INVALID_ENDPOINT'
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    return 'INVALID_ENDPOINT'
+  }
+  if (url.protocol !== 'https:' || !url.hostname) return 'HTTPS_REQUIRED'
+  if (url.username || url.password) return 'HTTPS_REQUIRED'
+  if (url.hash) return 'INVALID_ENDPOINT'
+  if (url.port && url.port !== '443') return 'HTTPS_REQUIRED'
+  return ''
+}
+
+const endpointPolicyErrorCode = computed(() => validateEndpointUrl(trimmedBaseUrl.value))
+const endpointPolicyError = computed(() => (
+  endpointPolicyErrorCode.value
+    ? describeOnlineError(endpointPolicyErrorCode.value, '', isZh.value)
+    : ''
+))
+
 const canTest = computed(() => {
-  const baseOk = aiProvider.value && aiModel.value && aiKey.value
-  if (aiProvider.value === 'custom') return baseOk && aiBaseUrl.value
-  return baseOk
+  if (!aiProvider.value || !aiModel.value.trim() || !aiKey.value.trim()) return false
+  if (aiProvider.value === 'custom' && !trimmedBaseUrl.value) return false
+  return !endpointPolicyErrorCode.value
 })
 
-// Actions
-const invalidateConnection = () => {
-  if (validationState.value.status === 'success') {
-    validationState.value.status = 'idle'
+const currentConfigSnapshot = () => {
+  const config = {
+    provider_name: aiProvider.value,
+    model: aiModel.value.trim(),
+    api_key: aiKey.value.trim()
   }
+  if (trimmedBaseUrl.value) config.base_url = trimmedBaseUrl.value
+  return config
+}
+
+const configSignature = (config) => (
+  [config.provider_name, config.model, config.api_key, config.base_url || ''].join('\u0000')
+)
+
+// Actions
+const invalidateValidation = () => {
+  validationRequestId += 1
+  if (validationController) {
+    try { validationController.abort() } catch {}
+    validationController = null
+  }
+  validationState.value = { status: 'idle', errorCode: null, errorMessage: null, signature: null }
 }
 
 const onProviderChange = () => {
-  invalidateConnection()
+  // BYOK is bound to provider + destination: switching clears key and verification.
+  aiKey.value = ''
   aiBaseUrl.value = ''
-  
-  // Set default model when switching providers to make it easier
-  const defaultModels = {
-    openai: 'gpt-4o-mini',
-    deepseek: 'deepseek-chat',
-    openrouter: 'openai/gpt-4o-mini',
-    qwen: 'qwen-plus',
-    gemini: 'gemini-1.5-flash'
-  }
-  
+  invalidateValidation()
+
   if (aiProvider.value !== 'custom') {
-    aiModel.value = defaultModels[aiProvider.value] || ''
+    aiModel.value = DEFAULT_MODELS[aiProvider.value] || ''
     showAdvanced.value = false
   } else {
     aiModel.value = ''
@@ -347,50 +435,101 @@ const onProviderChange = () => {
   }
 }
 
-const cacheConfig = () => {
-  localStorage.setItem('poker_hva_name', displayName.value)
-  localStorage.setItem('poker_ai_config', JSON.stringify({
-    provider: aiProvider.value,
-    model: aiModel.value,
-    apiKey: aiKey.value,
-    baseUrl: aiBaseUrl.value
-  }))
+const onBaseUrlInput = () => {
+  // A key entered for another destination must not be reused.
+  if (aiKey.value) aiKey.value = ''
+  invalidateValidation()
+}
+
+const cacheNonSensitiveConfig = () => {
+  scrubLegacyByokStorage()
+  try {
+    localStorage.setItem('poker_hva_name', displayName.value.trim() || 'Player 1')
+    const provider = aiProvider.value
+    const model = aiModel.value.trim()
+    if (provider) {
+      localStorage.setItem('poker_ai_config', JSON.stringify({ provider, model }))
+    } else {
+      localStorage.removeItem('poker_ai_config')
+    }
+  } catch {}
 }
 
 const runConnectionTest = async () => {
-  validationState.value = { status: 'testing', errorMessage: null }
-  
-  // Save locally right away when testing
-  cacheConfig()
-  
-  try {
-    const body = {
-      provider_name: aiProvider.value,
-      model: aiModel.value,
-      api_key: aiKey.value
-    }
-    if (aiBaseUrl.value) body.base_url = aiBaseUrl.value
+  const config = currentConfigSnapshot()
+  const signature = configSignature(config)
+  const requestId = ++validationRequestId
+  if (validationController) {
+    try { validationController.abort() } catch {}
+  }
+  const controller = new AbortController()
+  validationController = controller
 
+  const clientPolicyCode = aiProvider.value === 'custom' && !config.base_url
+    ? 'MISSING_BASE_URL'
+    : validateEndpointUrl(config.base_url || '')
+  if (clientPolicyCode) {
+    validationState.value = {
+      status: 'error',
+      errorCode: clientPolicyCode,
+      errorMessage: describeOnlineError(clientPolicyCode, '', isZh.value),
+      signature: null
+    }
+    return false
+  }
+
+  validationState.value = { status: 'testing', errorCode: null, errorMessage: null, signature }
+  cacheNonSensitiveConfig()
+
+  try {
     const baseUrl = import.meta.env.VITE_API_URL || ''
     const res = await fetch(`${baseUrl}/api/ai/test-connection`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(config),
+      signal: controller.signal
     })
-    const data = await res.json()
-    if (!res.ok || !data.ok) {
-      throw new Error(data.message || copy.value.connectionFailed)
+    let data = null
+    try { data = await res.json() } catch { data = null }
+
+    // Ignore stale responses after inputs changed, a newer test started, or unmount.
+    if (requestId !== validationRequestId || controller.signal.aborted) return false
+
+    if (!res.ok || !data || !data.ok) {
+      const rawCode = data?.error_code || data?.code || ''
+      const rawMessage = typeof data?.message === 'string'
+        ? data.message
+        : (typeof data?.detail === 'string' ? data.detail : '')
+      const code = classifyByokError(rawCode, rawMessage)
+      validationState.value = {
+        status: 'error',
+        errorCode: code || null,
+        errorMessage: describeOnlineError(code, rawMessage || copy.value.connectionFailed, isZh.value),
+        signature: null
+      }
+      return false
     }
-    validationState.value = { status: 'success', errorMessage: null }
+    validationState.value = { status: 'success', errorCode: null, errorMessage: null, signature }
     return true
   } catch (err) {
-    validationState.value = { status: 'error', errorMessage: err.message }
+    if (requestId !== validationRequestId || controller.signal.aborted || err?.name === 'AbortError') {
+      return false
+    }
+    const code = classifyByokError(err?.code, err?.message)
+    validationState.value = {
+      status: 'error',
+      errorCode: code || null,
+      errorMessage: describeOnlineError(code, err?.message || copy.value.connectionFailed, isZh.value),
+      signature: null
+    }
     return false
+  } finally {
+    if (validationController === controller) validationController = null
   }
 }
 
 const handleTestConnection = async () => {
-  if (isBusy.value) return
+  if (isBusy.value || !canTest.value) return
   activeAction.value = 'test'
   try {
     await runConnectionTest()
@@ -400,39 +539,55 @@ const handleTestConnection = async () => {
 }
 
 const handleStartMatch = async () => {
-  if (!displayName.value) return ElMessage.warning(copy.value.nameRequired)
+  const name = displayName.value.trim()
+  if (!name) return ElMessage.warning(copy.value.nameRequired)
   if (isBusy.value) return
+  if (!canTest.value) {
+    if (endpointPolicyErrorCode.value) {
+      ElMessage.error(describeOnlineError(endpointPolicyErrorCode.value, '', isZh.value))
+    } else if (aiProvider.value === 'custom' && !trimmedBaseUrl.value) {
+      ElMessage.warning(describeOnlineError('MISSING_BASE_URL', '', isZh.value))
+    }
+    return
+  }
   activeAction.value = 'start'
-  if (validationState.value.status !== 'success') {
-    const ok = await runConnectionTest()
-    if (!ok) {
-      activeAction.value = null
+  const snapshot = currentConfigSnapshot()
+  const signature = configSignature(snapshot)
+
+  try {
+    if (validationState.value.status !== 'success' || validationState.value.signature !== signature) {
+      const ok = await runConnectionTest()
+      if (!ok) return
+    }
+
+    // Only start when the validated snapshot is still exactly what is on screen.
+    const latest = currentConfigSnapshot()
+    if (
+      configSignature(latest) !== signature ||
+      validationState.value.status !== 'success' ||
+      validationState.value.signature !== signature
+    ) {
       return
     }
-  }
-  
-  startingMatch.value = true
-  cacheConfig()
-  
-  try {
-    const aiConfig = {
-      provider_name: aiProvider.value,
-      model: aiModel.value,
-      api_key: aiKey.value
-    }
-    if (aiBaseUrl.value) aiConfig.base_url = aiBaseUrl.value
-    
-    const roomId = await onlineStore.createRoom('human_vs_ai', displayName.value, aiConfig)
-    
-    // Clear API key from state for security after passing it
+
+    startingMatch.value = true
+    cacheNonSensitiveConfig()
+    const roomId = await onlineStore.createRoom('human_vs_ai', name, { ...latest })
+
+    // Clear API key from component state after it has been handed off.
+    validationRequestId += 1
     aiKey.value = ''
-    validationState.value.status = 'idle'
-    
+    validationState.value = { status: 'idle', errorCode: null, errorMessage: null, signature: null }
     router.replace(`/room/${roomId}`)
   } catch (err) {
-    ElMessage.error(err.message || copy.value.createFailed)
-    startingMatch.value = false
+    const code = classifyByokError(err?.code, err?.message)
+    const message = describeOnlineError(code, err?.message || copy.value.createFailed, isZh.value)
+    if (isByokPolicyError(code)) {
+      validationState.value = { status: 'error', errorCode: code, errorMessage: message, signature: null }
+    }
+    ElMessage.error(message)
   } finally {
+    startingMatch.value = false
     activeAction.value = null
   }
 }
@@ -515,9 +670,10 @@ const handleStartMatch = async () => {
 }
 
 .clear-key-btn {
+  min-height: 32px;
   background: transparent;
   border: 0;
-  padding: 0;
+  padding: 0.25rem 0.35rem;
   color: var(--text-tertiary);
   font-size: 0.74rem;
   font-weight: 700;
@@ -536,6 +692,7 @@ const handleStartMatch = async () => {
 }
 
 .preset-chip {
+  min-height: 32px;
   padding: 0.2rem 0.55rem;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.05);
@@ -627,6 +784,11 @@ const handleStartMatch = async () => {
   font-size: 0.75rem;
   color: var(--text-tertiary);
   padding-left: 2px;
+}
+
+.field-hint-error {
+  color: var(--danger);
+  font-weight: 650;
 }
 
 .action-section {
@@ -736,6 +898,11 @@ const handleStartMatch = async () => {
   .start-btn {
     width: 100%;
     flex: none;
+  }
+
+  .clear-key-btn,
+  .preset-chip {
+    min-height: 44px;
   }
 }
 </style>

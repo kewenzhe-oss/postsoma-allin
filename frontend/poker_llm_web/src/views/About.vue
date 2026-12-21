@@ -82,6 +82,7 @@ import SiteFooter from '@/components/common/SiteFooter.vue'
 import { isZh } from '@/i18n/locale.js'
 import { HU_BTN_RFI_RANGE_ID, HU_BTN_RFI_RANGE_VERSION } from '@/training/ranges/hu-btn-rfi-100bb-v1.js'
 import { POT_ODDS_DRILL_VERSION } from '@/training/drills/pot-odds-v1.js'
+import { POT_ODDS_CATALOG_VERSION, POT_ODDS_QUESTION_CATALOG } from '@/training/drills/pot-odds-catalog-v2.js'
 import { SITE_URL, SOURCE_REPOSITORY_URL } from '@/seo/siteMetadata.js'
 
 const COPY = Object.freeze({
@@ -103,7 +104,7 @@ const COPY = Object.freeze({
     evidenceLabel: 'EVIDENCE BOUNDARIES',
     evidenceTitle: 'Different claims use different evidence.',
     evidence: Object.freeze([
-      { title: 'Mathematical facts', body: `The ${POT_ODDS_DRILL_VERSION} Price Builder uses fixed pot-odds formulas. Hero equity is a stated exercise assumption, not equity calculated from a Villain range.` },
+      { title: 'Mathematical facts', body: `Price Builder uses the ${POT_ODDS_DRILL_VERSION} math model and the ${POT_ODDS_CATALOG_VERSION} catalog with ${POT_ODDS_QUESTION_CATALOG.length} questions. Hero equity comes from the exercise assumptions.` },
       { title: 'Versioned range reference', body: `${HU_BTN_RFI_RANGE_ID} / ${HU_BTN_RFI_RANGE_VERSION} applies only to Heads-up · SB/Button · 100 BB · Unopened Pot · Open 2.5 BB. It is internally consistent but not solver-calibrated.` },
       { title: 'Free-play outcomes', body: 'Friend games, AI opinions, and one runout can help apply the five questions. They do not overwrite a math fact or become a verified training score.' }
     ]),
@@ -111,7 +112,8 @@ const COPY = Object.freeze({
     privacyTitle: 'What stays local, and what leaves the browser.',
     privacy: Object.freeze([
       'Training answers, language preference, and selected lobby settings may be stored in browser localStorage or sessionStorage. There is currently no account database for these learning records.',
-      'For BYOK free play, provider configuration—including an API key—can be saved in browser localStorage for convenience. Connection tests and AI games transmit the configured credential to the POSTSOMA backend and the selected provider. Clear site storage to remove cached browser credentials.',
+      'BYOK keys stay in browser memory during use. Connection tests and AI games send the credential to the POSTSOMA backend and the selected provider. Browser storage can retain provider settings without the key.',
+      'GA4 and Umami receive page categories and sanitized referrers. Page views sent by the app omit room identifiers, URL queries and fragments.',
       'Private room identifiers, player tokens, and live game state are operational data. They are not published in llms files, sitemaps, or public structured data.'
     ]),
     citationLabel: 'CITATION GUIDE',
@@ -145,7 +147,7 @@ const COPY = Object.freeze({
     evidenceLabel: '证据边界',
     evidenceTitle: '不同结论，使用不同类型的依据。',
     evidence: Object.freeze([
-      { title: '数学事实', body: `${POT_ODDS_DRILL_VERSION} Price Builder 使用固定底池赔率公式。Hero equity 是题设假设，不是系统根据对手范围计算出的真实 equity。` },
+      { title: '数学事实', body: `Price Builder 使用 ${POT_ODDS_DRILL_VERSION} 数学模型和 ${POT_ODDS_CATALOG_VERSION} 题库，共 ${POT_ODDS_QUESTION_CATALOG.length} 题。Hero equity 由题设给定。` },
       { title: '版本化范围参考', body: `${HU_BTN_RFI_RANGE_ID} / ${HU_BTN_RFI_RANGE_VERSION} 只适用于 Heads-up · SB/Button · 100 BB · Unopened Pot · Open 2.5 BB。它在项目内部保持一致，但未经过 Solver 校准。` },
       { title: '自由对局结果', body: '朋友对局、AI 意见与一次 runout 可以帮助应用五问，但不能覆盖数学事实，也不会变成已验证的训练评分。' }
     ]),
@@ -153,7 +155,8 @@ const COPY = Object.freeze({
     privacyTitle: '哪些数据留在本地，哪些会离开浏览器。',
     privacy: Object.freeze([
       '训练答案、语言偏好和部分大厅设置可能保存在浏览器 localStorage 或 sessionStorage 中。目前没有用于这些学习记录的账户数据库。',
-      '在 BYOK 自由对局中，包括 API Key 在内的 provider 配置可以为了方便而保存在浏览器 localStorage。连接测试和 AI 对局会把配置的凭证传给 POSTSOMA 后端与所选 provider。清除本站浏览器数据即可删除本地缓存凭证。',
+      'BYOK API Key 在使用期间保存在浏览器内存。连接测试和 AI 对局会把凭证传给 POSTSOMA 后端和所选服务商。浏览器存储可保留不含密钥的服务商设置。',
+      'GA4 和 Umami 接收页面类别和清理后的来源网址。应用发送的页面浏览事件会移除房间识别码、查询参数和片段。',
       '私人房间 ID、玩家 token 和实时牌局状态属于运行数据，不会写入 llms 文件、sitemap 或公共结构化数据。'
     ]),
     citationLabel: '引用指南',

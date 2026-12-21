@@ -49,6 +49,7 @@ class AIDecision:
     action: str                         # FOLD | CHECK | CALL | RAISE | ALL_IN
     amount: Optional[int] = None        # required for RAISE
     confidence: float = 0.5            # 0.0–1.0
+    confidence_reported: bool = False  # true only when the model explicitly returned a value
     reason: str = ""                    # one short sentence
     strategy_tags: List[str] = field(default_factory=list)  # e.g. ["value-bet", "bluff"]
     parse_status: str = "ok"            # "ok" | "json_ok" | "regex_fallback" | "emergency_fallback"
@@ -64,6 +65,7 @@ class AIThoughtEvent:
     ai_player_id: str
     thought_summary: str               # short, player-facing sentence
     confidence: float
+    confidence_reported: bool = False
     strategy_tags: List[str] = field(default_factory=list)
     parse_status: str = "ok"           # lets frontend show "(fallback)" badge if needed
     room_id: str = ""

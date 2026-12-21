@@ -1,5 +1,11 @@
 <template>
-  <div class="raise-control">
+  <div
+    ref="root"
+    class="raise-control"
+    role="group"
+    :aria-label="isZh ? '加注或下注设置' : 'Raise or bet controls'"
+    tabindex="-1"
+  >
     <div class="raise-header">
       <div class="raise-title-group">
         <span class="raise-label">{{ currentBet > 0 ? (isZh ? '加注至' : 'Raise to') : (isZh ? '下注' : 'Bet') }}</span>
@@ -39,6 +45,8 @@ import { isZh } from '@/i18n/locale.js'
 import { POT_SIZES, potBetAmount, raiseTarget, raiseAmounts } from '@/utils/poker/betSizing.js'
 import { computed, ref, watch } from 'vue'
 
+const root = ref(null)
+
 const props = defineProps({
   currentBet: { type:Number, default:0 },
   heroBet: { type:Number, default:0 },
@@ -64,13 +72,17 @@ const sizes = computed(() => POT_SIZES.map((fraction, index) => {
 watch([minInvest, maxInvest], ([minimum, maximum]) => {
   amount.value = Math.max(minimum, Math.min(maximum, amount.value))
 })
+
+defineExpose({
+  focusFirst: () => root.value?.focus()
+})
 </script>
 
 <style scoped>
 .amount-breakdown { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; color:var(--text-secondary); font-size:.78rem; }
 .amount-breakdown b { color:var(--text-primary); font-variant-numeric:tabular-nums; }
 .size-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem; }
-.size-grid button { min-height:42px; padding:.25rem .4rem; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-panel-solid); color:var(--text-primary); cursor:pointer; font:inherit; display:flex; align-items:center; justify-content:space-between; gap:.25rem; transition:border-color .15s, background-color .15s; }
+.size-grid button { min-height:44px; padding:.25rem .4rem; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-panel-solid); color:var(--text-primary); cursor:pointer; font:inherit; display:flex; align-items:center; justify-content:space-between; gap:.25rem; transition:border-color .15s, background-color .15s; }
 .size-grid button strong { font-size:.8rem; font-weight:800; }
 .size-grid button span { font-size:.78rem; color:var(--accent-turn); font-weight:750; font-variant-numeric:tabular-nums; }
 .size-grid button[aria-pressed="true"] { border-color:var(--accent-primary); background:rgba(217, 173, 88, 0.16); box-shadow:inset 0 0 0 1px rgba(241, 199, 106, 0.28); }
@@ -79,8 +91,9 @@ watch([minInvest, maxInvest], ([minimum, maximum]) => {
 .custom-size { display:flex; align-items:center; gap:.65rem; padding:0 .15rem; }
 .raise-slider { flex:1; min-width:0; margin:0 .25rem; }
 .raise-input { width:108px; flex-shrink:0; }
+.raise-input :deep(.el-input__wrapper) { min-height:44px; }
 .max-pill {
-  height:32px;
+  height:44px;
   padding:0 .65rem;
   border-radius:var(--radius-pill);
   border:1px solid rgba(230, 111, 104, 0.45);
@@ -182,18 +195,19 @@ watch([minInvest, maxInvest], ([minimum, maximum]) => {
 /* Desktop: same vertical flow as mobile, slightly tighter than the default */
 @media (min-width:721px) {
  .raise-control { padding:.75rem .9rem; gap:.55rem; }
- .size-grid button { min-height:42px; padding:.3rem .55rem; }
+ .size-grid button { min-height:44px; padding:.3rem .55rem; }
 }
 @media (max-width:720px) {
  .raise-control { padding:.55rem .65rem; gap:.42rem; }
  .size-grid { gap:.32rem; }
- .size-grid button { min-height:36px; padding:.2rem .38rem; }
+ .size-grid button { min-height:44px; padding:.2rem .38rem; }
  .size-grid button strong { font-size:.76rem; }
  .size-grid button span { font-size:.74rem; }
  .custom-size { gap:.45rem; }
  .raise-input { width:98px; }
+ .raise-input :deep(.el-input__wrapper) { min-height:44px; }
  .actions { gap:.45rem; }
- .cancel-btn { flex:0 0 76px; height:42px; }
- .confirm-btn { height:42px; font-size:.94rem; }
+ .cancel-btn { flex:0 0 76px; height:44px; }
+ .confirm-btn { height:44px; font-size:.94rem; }
 }
 </style>

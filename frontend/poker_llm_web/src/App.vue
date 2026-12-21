@@ -32,7 +32,7 @@ usePageSeo(pageSeo)
         <LocaleSwitcher />
       </div>
       <RouterView />
-      <PokerMascot />
+      <PokerMascot v-if="route.name === 'Home'" />
       <div class="global-signature">POSTSOMA-2050</div>
     </div>
   </el-config-provider>
@@ -125,6 +125,20 @@ usePageSeo(pageSeo)
 .page-leave-to {
   opacity: 0;
   transform: translateX(-30px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-enter-active,
+  .fade-leave-active,
+  .page-enter-active,
+  .page-leave-active {
+    transition: none;
+  }
+
+  .page-enter-from,
+  .page-leave-to {
+    transform: none;
+  }
 }
 
 /* Element Plus 样式优化 */

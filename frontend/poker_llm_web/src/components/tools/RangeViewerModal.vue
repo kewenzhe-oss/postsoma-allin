@@ -250,6 +250,7 @@
 
               <!-- Polished Compact Horizontal Legend -->
               <div class="gto-horizontal-legend">
+                <span class="legend-weighting">{{ t('legendWeighting') }}</span>
                 <div class="legend-item">
                   <span class="legend-color raise"></span>
                   <span class="legend-label">{{ t('legendRaise') }}: <strong>{{ getActionStats.raise }}%</strong></span>
@@ -380,7 +381,10 @@
                 <div class="spot-card-panel">
                   <div class="spot-panel-heading">
                     <div>
-                      <h3>{{ t('spotCardsTitle') }}</h3>
+                      <div class="spot-heading-title-row">
+                        <h3>{{ spotCardsTitleText }}</h3>
+                        <span v-if="isLiveFlopReview" class="review-pill">{{ t('flopReviewBadge') }}</span>
+                      </div>
                       <p>{{ t('spotCardsDesc') }}</p>
                     </div>
                     <button
@@ -392,6 +396,9 @@
                       {{ t('syncLive') }}
                     </button>
                   </div>
+                  <p v-if="isLiveFlopReview" class="live-review-banner" role="status">
+                    {{ liveFlopReviewBoundaryText }}
+                  </p>
 
                   <div class="postflop-input-bar spot-input-bar">
                     <div class="input-group hero-hand-input-group">
@@ -407,11 +414,14 @@
                         >
                           <div v-for="(card, idx) in 2" :key="'hero-' + idx" class="card-slot-wrapper">
                             <button
+                              :ref="(el) => setCardSlotRef(el, 'hero', idx)"
                               type="button"
                               class="interactive-card-slot"
                               :class="{ empty: !coachState.heroCards[idx] }"
                               :aria-label="getCardSlotLabel('hero', idx, coachState.heroCards[idx])"
-                              @click="openCardPicker('hero', idx)"
+                              aria-haspopup="dialog"
+                              :aria-expanded="showCardPicker && activeSlotType === 'hero' && activeSlotIndex === idx"
+                              @click="openCardPicker('hero', idx, $event.currentTarget)"
                             >
                               <CardView v-if="coachState.heroCards[idx]" :cardStr="coachState.heroCards[idx]" :visible="true" />
                               <span v-else class="empty-slot-content" aria-hidden="true"><span class="plus-icon">+</span></span>
@@ -434,15 +444,18 @@
                     </div>
 
                     <div class="input-group">
-                      <span class="group-label">{{ t('boardFlopLabel') }}</span>
+                      <span class="group-label">{{ boardFlopLabelText }}</span>
                       <div class="card-slots">
                         <div v-for="(card, idx) in 3" :key="'board-' + idx" class="card-slot-wrapper">
                           <button
+                            :ref="(el) => setCardSlotRef(el, 'board', idx)"
                             type="button"
                             class="interactive-card-slot"
                             :class="{ empty: !coachState.boardCards[idx] }"
                             :aria-label="getCardSlotLabel('board', idx, coachState.boardCards[idx])"
-                            @click="openCardPicker('board', idx)"
+                            aria-haspopup="dialog"
+                            :aria-expanded="showCardPicker && activeSlotType === 'board' && activeSlotIndex === idx"
+                            @click="openCardPicker('board', idx, $event.currentTarget)"
                           >
                             <CardView v-if="coachState.boardCards[idx]" :cardStr="coachState.boardCards[idx]" :visible="true" />
                             <span v-else class="empty-slot-content" aria-hidden="true"><span class="plus-icon">+</span></span>
@@ -462,7 +475,7 @@
                   </div>
 
                   <div v-if="evaluatedHand" class="spot-made-hand-readout" aria-live="polite">
-                    <span>{{ t('currentMadeHandLabel') }}</span>
+                    <span>{{ madeHandReadoutLabel }}</span>
                     <strong>{{ evaluatedHandLabel }}</strong>
                   </div>
                   <div v-else class="explorer-question-state">
@@ -477,7 +490,10 @@
 
                 <aside class="live-snapshot-card" :aria-label="t('liveSnapshotTitle')">
                   <div class="snapshot-heading">
-                    <span class="snapshot-kicker">{{ t('snapshotContextLabel') }}</span>
+                    <div>
+                      <span class="snapshot-kicker">{{ t('snapshotContextLabel') }}</span>
+                      <span v-if="isLiveFlopReview" class="live-context-badge">{{ t('liveCurrentBadge') }}</span>
+                    </div>
                     <h3>{{ t('liveSnapshotTitle') }}</h3>
                   </div>
                   <dl v-if="hasLiveSnapshot" class="snapshot-values">
@@ -495,6 +511,7 @@
                     </div>
                   </dl>
                   <p v-else class="snapshot-empty">{{ t('liveSnapshotEmpty') }}</p>
+                  <p v-if="isLiveFlopReview" class="snapshot-review-boundary">{{ liveFlopReviewBoundaryText }}</p>
                   <p class="snapshot-boundary">{{ t('liveSnapshotBoundary') }}</p>
                 </aside>
               </div>
@@ -518,6 +535,23 @@
                     <li>• {{ t('mathQ3') }}</li>
                   </ul>
                 </div>
+              </div>
+
+              <div
+                v-if="isLiveFlopReview && hasLiveSnapshot"
+                class="live-price-context"
+                role="status"
+              >
+                <div class="live-price-context__heading">
+                  <span class="live-context-badge">{{ t('livePriceContextTitle') }}</span>
+                  <strong>
+                    {{ liveStageLabel }} · {{ t('currentPotSnapshotLabel') }}
+                    {{ formatSnapshotValue(liveSnapshot.currentPot) }} ·
+                    {{ t('currentToCallSnapshotLabel') }}
+                    {{ formatSnapshotValue(liveSnapshot.toCall) }}
+                  </strong>
+                </div>
+                <p>{{ t('livePriceBoundary') }}</p>
               </div>
 
               <div class="price-lab-layout">
@@ -637,11 +671,20 @@
               <div class="decide-text-container">
                 <span class="decide-banner-title">{{ t('thinkingFrameworkTitle') }}</span>
                 <ul class="decide-questions-list">
-                  <li>• {{ t('drawsQ1') }}</li>
-                  <li>• {{ t('drawsQ2') }}</li>
-                  <li>• {{ t('drawsQ3') }}</li>
+                  <li>• {{ drawsQuestion1Text }}</li>
+                  <li>• {{ drawsQuestion2Text }}</li>
+                  <li>• {{ drawsQuestion3Text }}</li>
                 </ul>
               </div>
+            </div>
+
+            <div
+              v-if="isLiveFlopReview && isDrawAnalysisReady"
+              class="live-review-banner"
+              role="status"
+            >
+              <strong>{{ t('flopReviewTitle') }}</strong>
+              <span>{{ t('flopReviewDrawsDesc') }}</span>
             </div>
 
             <div v-if="!isDrawAnalysisReady" class="postflop-empty-state explorer-invitation">
@@ -667,10 +710,10 @@
                   <span class="math-card-icon">{{ isStrongMadeHand ? '🃏' : '🎯' }}</span>
                   <div class="math-card-header-text">
                     <h3 :class="{ 'text-success-strong': isStrongMadeHand }">
-                      {{ isStrongMadeHand ? t('handbook.draws.strongMadeTitle') : t('activeDrawsTitle') }}
+                      {{ isStrongMadeHand ? strongMadeTitleText : activeDrawsTitleText }}
                     </h3>
-                    <p class="math-card-desc" v-if="!isStrongMadeHand">{{ t('activeDrawsDesc') }}</p>
-                    <p class="math-card-desc" v-else>{{ t('strongMadeDesc') }}</p>
+                    <p class="math-card-desc" v-if="!isStrongMadeHand">{{ activeDrawsDescText }}</p>
+                    <p class="math-card-desc" v-else>{{ strongMadeDescText }}</p>
                   </div>
                 </div>
 
@@ -716,7 +759,7 @@
                   </div>
 
                   <div class="linkage-status-bar neutral-boundary animate-fadeIn">
-                    {{ t('drawTruthBoundary') }}
+                    {{ drawsTruthBoundaryText }}
                   </div>
 
                   <!-- Section Divider -->
@@ -946,6 +989,9 @@
             </div>
 
             <div v-else class="board-analyzer-container">
+              <p v-if="isLiveFlopReview" class="live-review-banner" role="status">
+                {{ liveFlopReviewBoundaryText }}
+              </p>
               <div class="board-analyzer-grid">
                 <!-- Card A: Board Reading / 牌面阅读 -->
                 <div class="board-card explanation-card reading-card">
@@ -953,7 +999,7 @@
                     <span class="math-card-icon">📖</span>
                     <div class="math-card-header-text">
                       <h3>{{ t('boardReadingTitle') }}</h3>
-                      <p class="math-card-desc">{{ t('boardReadingDesc') }}</p>
+                      <p class="math-card-desc">{{ boardReadingDescText }}</p>
                     </div>
                   </div>
                   
@@ -1023,10 +1069,25 @@
     <!-- Card Picker Modal Popup Overlay -->
     <Transition name="modal-fade">
       <div v-if="showCardPicker" class="picker-modal-overlay" @click.self="closeCardPicker">
-        <div class="picker-modal-content animate-scaleIn">
-          <button class="picker-close-btn" @click="closeCardPicker" :aria-label="t('closePickerLabel')">&times;</button>
-          <h3 class="picker-title">{{ t('pickerTitle') }}</h3>
-          <p class="picker-subtitle">
+        <div
+          ref="pickerDialogRef"
+          class="picker-modal-content animate-scaleIn"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="picker-title"
+          aria-describedby="picker-subtitle"
+          tabindex="-1"
+          @keydown="handlePickerKeydown"
+        >
+          <button
+            ref="pickerCloseButtonRef"
+            type="button"
+            class="picker-close-btn"
+            @click="closeCardPicker"
+            :aria-label="t('closePickerLabel')"
+          >&times;</button>
+          <h3 id="picker-title" class="picker-title">{{ t('pickerTitle') }}</h3>
+          <p id="picker-subtitle" class="picker-subtitle">
             {{ activeSlotType === 'hero' ? t('pickerHeroSub') : t('pickerBoardSub') }}
           </p>
 
@@ -1050,21 +1111,25 @@
               class="picker-row"
             >
               <div class="picker-cell rank-label">{{ rank }}</div>
-              <div 
+              <button
                 v-for="suit in allSuits" 
                 :key="suit.name" 
+                type="button"
                 class="picker-cell card-option"
                 :class="[suit.color, { disabled: isCardUnavailable(rank + suit.code) }]"
-                @click="!isCardUnavailable(rank + suit.code) && selectCard(rank + suit.code)"
+                :disabled="isCardUnavailable(rank + suit.code)"
+                :data-card-code="rank + suit.code"
+                :aria-label="getPickerCardLabel(rank, suit)"
+                @click="selectCard(rank + suit.code)"
               >
                 <span class="card-option-text">{{ rank }}{{ suit.symbol }}</span>
-              </div>
+              </button>
             </div>
           </div>
 
           <div class="picker-actions">
-            <button class="picker-btn clear-btn" @click="selectCard(null)">{{ t('clearCard') }}</button>
-            <button class="picker-btn cancel-btn" @click="closeCardPicker">{{ t('cancel') }}</button>
+            <button type="button" class="picker-btn clear-btn" @click="selectCard(null)">{{ t('clearCard') }}</button>
+            <button type="button" class="picker-btn cancel-btn" @click="closeCardPicker">{{ t('cancel') }}</button>
           </div>
         </div>
       </div>
@@ -1078,6 +1143,16 @@ import { useRoute } from 'vue-router'
 import { useOnlineStore } from '@/stores/online'
 import { normalizeCard } from '@/utils/cardFormat'
 import { evaluateHoldemHand } from '@/utils/pokerEvaluator'
+import {
+  PREFLOP_TOTAL_COMBOS,
+  getWeightedRangeActionStats
+} from '@/utils/training/preflopRangeStats.js'
+import {
+  getExplorerRankValue,
+  getStraightDrawOuts,
+  isFlopReviewStage,
+  isOpenEndedStraightDraw
+} from '@/utils/training/explorerMath.js'
 import {
   HU_BTN_RFI_RANGE_ID,
   HU_BTN_RFI_RANGE_VERSION,
@@ -1158,6 +1233,12 @@ const dictionary = {
     explorerDesc: 'Add Hero cards and a flop only when you want to inspect a concrete example. The core concepts remain available without any input.',
     explorerNavLabel: 'Explorer tools',
     explorerBoundary: 'This is a simplified concept workspace—not a solver, a complete strategy answer, or a source of training truth.',
+    flopReviewBadge: 'Flop review',
+    liveCurrentBadge: 'Live current state',
+    liveFlopReviewBoundary: 'The live hand is on the turn or river. The card inputs keep the first three community cards for flop review; the live snapshot shows the current pot and to-call context separately.',
+    showdownFlopReviewBoundary: 'The live hand is at showdown. The card inputs keep the first three community cards for flop review; the live snapshot shows the final pot and to-call context separately.',
+    livePriceContextTitle: 'Live price context',
+    livePriceBoundary: 'Live pot and to-call are current context only. The price threshold below uses only the three manual fields; flop-review draw-hit percentages never fill or replace them.',
     tabSpot: 'Spot Setup',
     tabPrice: 'Price',
     spotSetupTitle: 'Spot Setup · Describe what is visible',
@@ -1165,8 +1246,10 @@ const dictionary = {
     spotSetupQ2: 'Am I paying to improve, or continuing with value I already hold?',
     spotSetupQ3: 'Which range, position, and future-street risks are still unknown?',
     spotCardsTitle: 'Hero hand and flop',
+    spotCardsReviewTitle: 'Hero hand and flop review',
     spotCardsDesc: 'Cards are optional. Add them only to inspect hand class, draw possibilities, or board texture.',
     currentMadeHandLabel: 'Current made-hand reading',
+    flopReviewMadeHandLabel: 'Flop made-hand review',
     spotEmptyIntro: 'No input is required. Start with questions that still matter before a concrete example exists:',
     emptyGuideMadeHand: 'Do I already hold a made hand or meaningful showdown value?',
     emptyGuideValue: 'Am I paying to improve, or continuing with value already present?',
@@ -1199,6 +1282,15 @@ const dictionary = {
     badgePriceThreshold: 'threshold',
     drawsEmptyTitle: 'Inspect draw-hit probability when cards help',
     drawsEmptyDesc: 'Add both Hero cards and a flop in Spot Setup to inspect possible draws. Until then, use the questions below.',
+    drawsReviewQ1: 'What could have improved the flop hand?',
+    drawsReviewQ2: 'How many clean outs did the flop hand have?',
+    drawsReviewQ3: 'How often could the flop hand have improved by the river?',
+    flopReviewTitle: 'Flop review · draw-hit probability at the flop',
+    flopReviewDrawsTitle: 'Flop Review Draws',
+    flopReviewDrawsDesc: 'These percentages review possible draws from the first three community cards. They do not represent current turn or river odds.',
+    flopReviewStrongMadeTitle: 'Flop Review · Strong Made Hand, No Draw Needed',
+    flopReviewStrongMadeDesc: 'At the flop, the made hand already carried strong value and no major draw was needed. This does not read the current turn or river hand.',
+    flopReviewTruthBoundary: 'Flop review only. These draw-hit estimates are not current turn/river odds and not true equity versus a range.',
     openSpotSetupCta: 'Open Spot Setup',
     drawTruthBoundary: 'Draw-hit probability builds intuition about improvement. It is not true equity versus Villain’s range and cannot decide Call or Fold by itself.',
     strongMadeDesc: 'A made hand may already have showdown value. Draw-hit probability describes improvement, not the full value of continuing.',
@@ -1207,6 +1299,7 @@ const dictionary = {
     strongMadeLens3: 'Range context: ',
     boardEmptyTitle: 'Observe a board when a concrete flop helps',
     boardEmptyDesc: 'Add a flop in Spot Setup when you want to classify its texture. The questions remain useful before any cards are entered.',
+    boardReviewDesc: 'What the first three community cards showed at the flop; current turn/river cards are shown separately in the live snapshot.',
     boardEmptyQ1: 'Is the board paired, monotone, or connected?',
     boardEmptyQ2: 'Which draws or made hands could this texture support?',
     boardEmptyQ3: 'What range and action context would be needed before choosing a line?',
@@ -1265,6 +1358,7 @@ const dictionary = {
     legendLimp: 'Limp',
     legendCall: 'Call',
     legendFold: 'Fold',
+    legendWeighting: `Weighted by ${PREFLOP_TOTAL_COMBOS} combos`,
     referenceVerifiedBaseline: 'Versioned range reference',
     referenceNotSolver: 'Not solver output',
     referenceOpenSize: 'Open size',
@@ -1325,6 +1419,7 @@ const dictionary = {
     drawGutshotDesc: 'QJ on 9-8-2 (needs a Ten)',
     drawOvercards: 'Two Overcards',
     drawOvercardsDesc: 'AK on Q-7-2 (needs A or K)',
+    drawStraightDraw: 'Straight Draw',
     drawOesd: 'OESD (Open-Ended)',
     drawOesdDesc: 'JT on 9-8-2 (needs Q or 7)',
     drawFlush: 'Flush Draw',
@@ -1371,6 +1466,7 @@ const dictionary = {
     postflopLockedDesc: 'Add Hero cards and a flop when you want to inspect a concrete example.',
     heroHandLabel: 'Hero Hand',
     boardFlopLabel: 'Board (Flop)',
+    boardFlopReviewLabel: 'Board (Flop review)',
     syncLive: 'Sync live game snapshot',
     syncLiveTooltip: 'Copy current cards and committed-chip context without changing the manual price experiment',
     potSizeInputLabel: 'Pot before bet',
@@ -1485,6 +1581,12 @@ const dictionary = {
     explorerDesc: '只有在想研究一手具体牌时，才添加 Hero Hand 与 Flop。基础概念无需任何输入即可学习。',
     explorerNavLabel: '自由实验工具',
     explorerBoundary: '这是用于观察概念的简化工作区，不是 solver、完整策略答案或训练真值来源。',
+    flopReviewBadge: '翻牌回顾',
+    liveCurrentBadge: '实时当前状态',
+    liveFlopReviewBoundary: '实时牌局已到转牌或河牌。牌面输入保留前三张公共牌作翻牌回顾；实时快照另行显示当前底池与待跟金额。',
+    showdownFlopReviewBoundary: '实时牌局已到摊牌。牌面输入保留前三张公共牌作翻牌回顾；实时快照另行显示最终底池与待跟金额。',
+    livePriceContextTitle: '实时价格语境',
+    livePriceBoundary: '实时底池与待跟金额仅作当前语境。下方价格门槛只使用三个手动字段；翻牌回顾的改善概率不会填入或替代这些字段。',
     tabSpot: '具体局面',
     tabPrice: '价格实验',
     spotSetupTitle: '具体局面',
@@ -1492,8 +1594,10 @@ const dictionary = {
     spotSetupQ2: '我是在为改善牌付费，还是已经拥有可以继续的价值？',
     spotSetupQ3: '范围、位置和后续街风险中，还有哪些信息未知？',
     spotCardsTitle: 'Hero 手牌与 Flop',
+    spotCardsReviewTitle: 'Hero 手牌与翻牌回顾',
     spotCardsDesc: '牌面输入是可选的；只在想观察牌型、听牌可能或牌面结构时添加。',
     currentMadeHandLabel: '当前成牌观察',
+    flopReviewMadeHandLabel: '翻牌成牌回顾',
     spotEmptyIntro: '无需输入也能开始。先问这些在具体牌面出现前依然重要的问题：',
     emptyGuideMadeHand: '我是否已经拥有成牌或足够的摊牌价值？',
     emptyGuideValue: '我是在为改善牌付费，还是已经拥有可以继续的价值？',
@@ -1526,6 +1630,15 @@ const dictionary = {
     badgePriceThreshold: '价格门槛',
     drawsEmptyTitle: '在具体牌面有帮助时观察听牌命中概率',
     drawsEmptyDesc: '在“具体局面”中添加两张 Hero 手牌与 Flop，即可观察可能听牌；未填写时先使用以下问题。',
+    drawsReviewQ1: '翻牌时什么牌能让手牌变强？',
+    drawsReviewQ2: '翻牌时有多少干净补牌？',
+    drawsReviewQ3: '翻牌时到河牌前原本有多大机会改善？',
+    flopReviewTitle: '翻牌回顾 · 翻牌时的改善概率',
+    flopReviewDrawsTitle: '翻牌回顾听牌',
+    flopReviewDrawsDesc: '以下百分比仅回顾前三张公共牌在翻牌时的可能听牌；不代表当前转牌或河牌的听牌概率。',
+    flopReviewStrongMadeTitle: '翻牌回顾 · 当时已是强成牌，无需追牌',
+    flopReviewStrongMadeDesc: '在翻牌时，这手成牌已有较强价值，无需主要听牌。这并不代表当前转牌或河牌的成牌状态。',
+    flopReviewTruthBoundary: '仅作翻牌回顾。这些听牌命中估计不是当前转牌或河牌概率，也不是对范围的真实 equity。',
     openSpotSetupCta: '打开具体局面',
     drawTruthBoundary: '听牌命中概率只用于建立改善牌的直觉；它不是 Hero 对 Villain 范围的真实 equity，也不能单独决定 Call 或 Fold。',
     strongMadeDesc: '成牌可能已经拥有摊牌价值。听牌命中概率描述的是改善机会，不是继续行动的全部价值。',
@@ -1534,6 +1647,7 @@ const dictionary = {
     strongMadeLens3: '范围语境：',
     boardEmptyTitle: '需要具体 Flop 时再观察牌面',
     boardEmptyDesc: '想分类牌面结构时，再到“具体局面”添加 Flop；未输入牌面也可以先思考以下问题。',
+    boardReviewDesc: '这里回顾前三张公共牌在翻牌时的结构；当前转牌或河牌另见实时快照。',
     boardEmptyQ1: '牌面是否成对、单色或连接？',
     boardEmptyQ2: '这种结构可能支持哪些听牌或成牌？',
     boardEmptyQ3: '在选择行动前，还需要哪些范围与行动信息？',
@@ -1574,7 +1688,7 @@ const dictionary = {
     guidePoint2: '• 同花手牌以 \'s\' 结尾（例如 AKs），位于右上方。',
     guidePoint3: '• 不同花手牌以 \'o\' 结尾（例如 AKo），位于左下方。',
     guideRaise: '红色 (加注): 主动加注。',
-    guideCall: '绿色 (跟注/跟入): 防守型跟注。',
+    guideCall: '绿色 (跟注/跛入): 防守型跟注。',
     guideFold: '黑色 (弃牌): 弃牌保护筹码。',
     tabPreflop: '翻前',
     tabMath: '价格实验',
@@ -1589,9 +1703,10 @@ const dictionary = {
     openRaiseRfi: '开池加注 / RFI',
     defendVsSbOpen: '防守对抗 SB 开池 (2.5x)',
     legendRaise: '加注',
-    legendLimp: 'Limp',
+    legendLimp: '跛入',
     legendCall: '跟注',
     legendFold: '弃牌',
+    legendWeighting: `按 ${PREFLOP_TOTAL_COMBOS} 个组合加权`,
     referenceVerifiedBaseline: '版本化范围参考',
     referenceNotSolver: '不是 solver 输出',
     referenceOpenSize: '开池尺度',
@@ -1652,6 +1767,7 @@ const dictionary = {
     drawGutshotDesc: 'QJ 在 9-8-2 (需要一张十)',
     drawOvercards: '两张高牌',
     drawOvercardsDesc: 'AK 在 Q-7-2 (需要 A 或 K)',
+    drawStraightDraw: '顺子听牌',
     drawOesd: '两头顺子听牌 (OESD)',
     drawOesdDesc: 'JT 在 9-8-2 (需要 Q 或 7)',
     drawFlush: '同花听牌',
@@ -1698,6 +1814,7 @@ const dictionary = {
     postflopLockedDesc: '想研究具体翻后局面时，再添加 Hero Hand 和 Flop。',
     heroHandLabel: '你的手牌',
     boardFlopLabel: '公共牌 (翻牌)',
+    boardFlopReviewLabel: '公共牌（翻牌回顾）',
     syncLive: '同步实时牌局快照',
     syncLiveTooltip: '复制当前牌面与已投入筹码上下文，不改变手动价格实验',
     potSizeInputLabel: '下注前底池',
@@ -1774,10 +1891,14 @@ const route = useRoute()
 
 const modalContentRef = ref(null)
 const closeButtonRef = ref(null)
+const pickerDialogRef = ref(null)
+const pickerCloseButtonRef = ref(null)
 const primarySection = ref('start')
 const activeTab = ref('spot')
 const primaryTabRefs = new Map()
 const explorerTabRefs = new Map()
+const cardSlotRefs = new Map()
+let pickerTriggerElement = null
 let lastFocusedElement = null
 const ENTRY_SECTIONS = Object.freeze(['start', 'reference', 'explorer'])
 
@@ -2247,21 +2368,8 @@ const formatActionStats = (values) => {
 }
 
 const getActionStats = computed(() => {
-  let raiseCount = 0
-  let callCount = 0
-  let foldCount = 0
-  combos.forEach(combo => {
-    const w = getComboWeights(combo)
-    raiseCount += w[0]
-    callCount += w[1]
-    foldCount += w[2]
-  })
-  const totalHands = combos.length
-  const [raise, secondary, fold] = formatActionStats([
-    raiseCount / totalHands,
-    callCount / totalHands,
-    foldCount / totalHands
-  ])
+  const weightedStats = getWeightedRangeActionStats(combos, getComboWeights)
+  const [raise, secondary, fold] = formatActionStats(weightedStats)
   return {
     raise,
     secondary,
@@ -2408,7 +2516,7 @@ watch(() => props.modelValue, (newVal) => {
     activeTab.value = 'spot'
     hoveredCombo.value = null
     focusedCombo.value = combos[0]
-    showCardPicker.value = false
+    resetCardPickerState()
     syncFromLiveGame()
     nextTick(() => {
       const entryTab = primaryTabRefs.get(primarySection.value)
@@ -2418,7 +2526,7 @@ watch(() => props.modelValue, (newVal) => {
     return
   }
 
-  showCardPicker.value = false
+  resetCardPickerState()
   nextTick(() => {
     if (lastFocusedElement?.isConnected) lastFocusedElement.focus()
     lastFocusedElement = null
@@ -2454,6 +2562,25 @@ const liveStageLabel = computed(() => {
   const key = stageKeys[liveSnapshot.value.stage]
   return key ? t(key) : (liveSnapshot.value.stage || '—')
 })
+
+const isLiveFlopReview = computed(() => isFlopReviewStage(liveSnapshot.value.stage))
+const liveFlopReviewBoundaryText = computed(() => t(
+  String(liveSnapshot.value.stage || '').trim().toLowerCase() === 'showdown'
+    ? 'showdownFlopReviewBoundary'
+    : 'liveFlopReviewBoundary'
+))
+const spotCardsTitleText = computed(() => t(isLiveFlopReview.value ? 'spotCardsReviewTitle' : 'spotCardsTitle'))
+const boardFlopLabelText = computed(() => t(isLiveFlopReview.value ? 'boardFlopReviewLabel' : 'boardFlopLabel'))
+const madeHandReadoutLabel = computed(() => t(isLiveFlopReview.value ? 'flopReviewMadeHandLabel' : 'currentMadeHandLabel'))
+const activeDrawsTitleText = computed(() => t(isLiveFlopReview.value ? 'flopReviewDrawsTitle' : 'activeDrawsTitle'))
+const activeDrawsDescText = computed(() => t(isLiveFlopReview.value ? 'flopReviewDrawsDesc' : 'activeDrawsDesc'))
+const strongMadeTitleText = computed(() => t(isLiveFlopReview.value ? 'flopReviewStrongMadeTitle' : 'handbook.draws.strongMadeTitle'))
+const strongMadeDescText = computed(() => t(isLiveFlopReview.value ? 'flopReviewStrongMadeDesc' : 'strongMadeDesc'))
+const drawsTruthBoundaryText = computed(() => t(isLiveFlopReview.value ? 'flopReviewTruthBoundary' : 'drawTruthBoundary'))
+const drawsQuestion1Text = computed(() => t(isLiveFlopReview.value ? 'drawsReviewQ1' : 'drawsQ1'))
+const drawsQuestion2Text = computed(() => t(isLiveFlopReview.value ? 'drawsReviewQ2' : 'drawsQ2'))
+const drawsQuestion3Text = computed(() => t(isLiveFlopReview.value ? 'drawsReviewQ3' : 'drawsQ3'))
+const boardReadingDescText = computed(() => t(isLiveFlopReview.value ? 'boardReviewDesc' : 'boardReadingDesc'))
 
 const formatSnapshotValue = (value) => {
   return value === null ? '—' : Number(value).toLocaleString(currentLang.value === 'zh' ? 'zh-CN' : 'en-US')
@@ -2505,23 +2632,98 @@ const showCardPicker = ref(false)
 const activeSlotType = ref(null) // 'hero' | 'board'
 const activeSlotIndex = ref(null) // 0, 1 or 2
 
-const openCardPicker = (type, index) => {
-  activeSlotType.value = type
-  activeSlotIndex.value = index
-  showCardPicker.value = true
+const setCardSlotRef = (element, type, index) => {
+  const key = `${type}-${index}`
+  if (element) cardSlotRefs.set(key, element)
+  else cardSlotRefs.delete(key)
 }
 
-const closeCardPicker = () => {
+const resetCardPickerState = () => {
   showCardPicker.value = false
   activeSlotType.value = null
   activeSlotIndex.value = null
+  pickerTriggerElement = null
+}
+
+const openCardPicker = (type, index, triggerElement = null) => {
+  const slotKey = `${type}-${index}`
+  const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const slotElement = cardSlotRefs.get(slotKey) || null
+  pickerTriggerElement = triggerElement instanceof HTMLElement
+    ? triggerElement
+    : slotElement || (activeElement && activeElement !== document.body ? activeElement : null)
+  activeSlotType.value = type
+  activeSlotIndex.value = index
+  showCardPicker.value = true
+
+  nextTick(() => {
+    const dialog = pickerDialogRef.value
+    if (!dialog) return
+    const currentCard = type === 'hero'
+      ? coachState.value.heroCards[index]
+      : coachState.value.boardCards[index]
+    const selectedCard = currentCard
+      ? dialog.querySelector(`[data-card-code="${currentCard}"]:not(:disabled)`)
+      : null
+    const firstAvailableCard = dialog.querySelector('.card-option:not(:disabled)')
+    const target = selectedCard || firstAvailableCard || pickerCloseButtonRef.value || dialog
+    target.focus()
+  })
+}
+
+const closeCardPicker = () => {
+  const slotType = activeSlotType.value
+  const slotIndex = activeSlotIndex.value
+  const triggerElement = pickerTriggerElement
+  resetCardPickerState()
+  nextTick(() => {
+    const slotElement = slotType && slotIndex !== null
+      ? cardSlotRefs.get(`${slotType}-${slotIndex}`)
+      : null
+    const target = triggerElement?.isConnected ? triggerElement : slotElement
+    if (target?.isConnected) target.focus()
+  })
+}
+
+const getFocusableElements = (container) => Array.from(container.querySelectorAll(
+  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+)).filter((element) => element.getClientRects().length > 0)
+
+const handlePickerKeydown = (event) => {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeCardPicker()
+    return
+  }
+  if (event.key !== 'Tab' || !pickerDialogRef.value) return
+
+  const focusable = getFocusableElements(pickerDialogRef.value)
+  if (!focusable.length) {
+    event.preventDefault()
+    pickerDialogRef.value.focus()
+    return
+  }
+
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  const activeIndex = focusable.indexOf(document.activeElement)
+  if (activeIndex === -1) {
+    event.preventDefault()
+    const fallbackTarget = event.shiftKey ? last : first
+    fallbackTarget.focus()
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
 }
 
 const handleModalKeydown = (event) => {
   if (event.key !== 'Tab' || showCardPicker.value || !modalContentRef.value) return
-  const focusable = Array.from(modalContentRef.value.querySelectorAll(
-    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-  )).filter((element) => element.getClientRects().length > 0)
+  const focusable = getFocusableElements(modalContentRef.value)
   if (!focusable.length) {
     event.preventDefault()
     modalContentRef.value.focus()
@@ -2589,6 +2791,8 @@ const isCardUnavailable = (cardCode) => {
   return cardCode !== currentCard
 }
 
+const getPickerCardLabel = (rank, suit) => `${rank}${suit.symbol}`
+
 const allRanks = ['A', 'K', 'Q', 'J', '10', '9', '8', '7', '6', '5', '4', '3', '2']
 const allSuits = [
   { name: 'spades', symbol: '♠', code: 'S', color: 'black' },
@@ -2596,6 +2800,8 @@ const allSuits = [
   { name: 'diamonds', symbol: '♦', code: 'D', color: 'red' },
   { name: 'clubs', symbol: '♣', code: 'C', color: 'black' }
 ]
+
+const getCardRankValue = (card) => getExplorerRankValue(card?.rank)
 
 // ─── BOARD ANALYZER ───
 const analyzeBoard = (cards) => {
@@ -2614,8 +2820,6 @@ const analyzeBoard = (cards) => {
     }
   }
 
-  const rankValues = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14 }
-  
   // 1. Paired check
   const rankCounts = {}
   parsed.forEach(c => { rankCounts[c.rank] = (rankCounts[c.rank] || 0) + 1 })
@@ -2634,10 +2838,10 @@ const analyzeBoard = (cards) => {
   const isRainbow = uniqueSuitsCount === parsed.length
 
   // 3. High card check (10 or higher)
-  const hasHighCard = parsed.some(c => rankValues[c.rank] >= 10)
+  const hasHighCard = parsed.some(c => getCardRankValue(c) >= 10)
 
   // 4. Connectedness and straight draw check
-  const sortedVals = parsed.map(c => rankValues[c.rank]).sort((a, b) => a - b)
+  const sortedVals = parsed.map(getCardRankValue).sort((a, b) => a - b)
   
   let straightPossible = false
   let isConnected = false
@@ -2731,14 +2935,13 @@ const analyzeDraws = (hCardsRaw, bCardsRaw) => {
   }
 
   const allCards = [...hCards, ...bCards]
-  const rankValues = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14 }
 
   // Analyze board characteristics for clean outs estimation
   const bSuitCounts = {}
   bCards.forEach(c => { bSuitCounts[c.suit] = (bSuitCounts[c.suit] || 0) + 1 })
   const boardHasFlushDraw = Object.values(bSuitCounts).some(count => count >= 2)
 
-  const bRankVals = bCards.map(c => rankValues[c.rank]).sort((a, b) => a - b)
+  const bRankVals = bCards.map(getCardRankValue).sort((a, b) => a - b)
   let boardHasConnected = false
   for (let i = 0; i < bRankVals.length; i++) {
     for (let j = i + 1; j < bRankVals.length; j++) {
@@ -2807,46 +3010,14 @@ const analyzeDraws = (hCardsRaw, bCardsRaw) => {
   }
 
   // 2. Straight Draws
-  const hasStraight = (rankSet) => {
-    const sorted = Array.from(rankSet).sort((a, b) => a - b)
-    let consecutive = 0
-    let last = -99
-    for (const val of sorted) {
-      if (val === last + 1) {
-        consecutive++
-        if (consecutive >= 4) return true
-      } else if (val !== last) {
-        consecutive = 0
-      }
-      last = val
-    }
-    return false
-  }
-
-  const seenRanks = new Set(allCards.map(c => rankValues[c.rank]))
-  const straightOuts = []
-  
-  for (let r = 2; r <= 14; r++) {
-    const rankStr = Object.keys(rankValues).find(key => rankValues[key] === r)
-    const currentCount = allCards.filter(c => c.rank === rankStr).length
-    if (currentCount >= 4) continue
-
-    const testRanks = new Set(seenRanks)
-    testRanks.add(r)
-    if (r === 14) testRanks.add(1)
-
-    if (hasStraight(testRanks) && !hasStraight(seenRanks)) {
-      const outsCount = 4 - currentCount
-      straightOuts.push({ rank: r, outs: outsCount })
-    }
-  }
-
+  const straightOuts = getStraightDrawOuts(allCards)
   const totalStraightOuts = straightOuts.reduce((sum, o) => sum + o.outs, 0)
   
   if (totalStraightOuts >= 8) {
+    const isOpenEnded = isOpenEndedStraightDraw(straightOuts)
     draws.push({
-      type: 'oesd',
-      labelKey: 'drawOesd',
+      type: isOpenEnded ? 'oesd' : 'straightDraw',
+      labelKey: isOpenEnded ? 'drawOesd' : 'drawStraightDraw',
       outs: totalStraightOuts,
       cleanOutsWarning: false
     })
@@ -2860,13 +3031,13 @@ const analyzeDraws = (hCardsRaw, bCardsRaw) => {
   }
 
   // 3. Two Overcards
-  const maxBoardVal = Math.max(...bCards.map(c => rankValues[c.rank]))
-  const h1Val = rankValues[hCards[0].rank]
-  const h2Val = rankValues[hCards[1].rank]
+  const maxBoardVal = Math.max(...bCards.map(getCardRankValue))
+  const h1Val = getCardRankValue(hCards[0])
+  const h2Val = getCardRankValue(hCards[1])
 
   if (h1Val > maxBoardVal && h2Val > maxBoardVal && h1Val !== h2Val) {
-    const o1Count = bCards.filter(c => rankValues[c.rank] === h1Val).length
-    const o2Count = bCards.filter(c => rankValues[c.rank] === h2Val).length
+    const o1Count = bCards.filter(c => getCardRankValue(c) === h1Val).length
+    const o2Count = bCards.filter(c => getCardRankValue(c) === h2Val).length
     const overcardOuts = (3 - o1Count) + (3 - o2Count)
     
     draws.push({
@@ -2879,7 +3050,7 @@ const analyzeDraws = (hCardsRaw, bCardsRaw) => {
 
   // 4. Pocket Pair to Set
   if (h1Val === h2Val) {
-    const isSetMining = !bCards.some(c => rankValues[c.rank] === h1Val)
+    const isSetMining = !bCards.some(c => getCardRankValue(c) === h1Val)
     if (isSetMining) {
       draws.push({
         type: 'setMining',
@@ -2913,7 +3084,7 @@ const analyzeDraws = (hCardsRaw, bCardsRaw) => {
 
     // Clean Outs calculation
     let cleanOuts = outs
-    if (draw.type === 'oesd' && boardHasFlushDraw) {
+    if ((draw.type === 'oesd' || draw.type === 'straightDraw') && boardHasFlushDraw) {
       cleanOuts = Math.max(0, outs - 2)
     } else if (draw.type === 'gutshot' && boardHasFlushDraw) {
       cleanOuts = Math.max(0, outs - 1)
@@ -2982,7 +3153,11 @@ const isStrongMadeHand = computed(() => {
 })
 
 const currentStreet = computed(() => {
-  return liveSnapshot.value.stage || null
+  const boardCardCount = coachState.value.boardCards.filter(Boolean).length
+  if (boardCardCount === 5) return 'river'
+  if (boardCardCount === 4) return 'turn'
+  if (boardCardCount === 3) return 'flop'
+  return null
 })
 
 const isFlopStreet = computed(() => {
@@ -3009,7 +3184,9 @@ const drawsBadgeText = computed(() => {
   const draws = activeDraws.value
   if (draws.length === 0) return t('noMajorDraw')
   const maxOuts = draws[0].outs
-  return `${maxOuts} ${t('badgeOuts')}`
+  return isLiveFlopReview.value
+    ? `${maxOuts} ${t('badgeOuts')} · ${t('flopReviewBadge')}`
+    : `${maxOuts} ${t('badgeOuts')}`
 })
 
 const priceBadgeText = computed(() => {
@@ -3024,8 +3201,6 @@ const buildCoachExplanation = (heroCards, boardCards, boardAnalysis, language) =
   const parsedBoard = boardCards.map(c => normalizeCard(c)).filter(c => c?.valid)
   const parsedHero = heroCards.map(c => normalizeCard(c)).filter(c => c?.valid)
   
-  const rankValues = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14 }
-  
   // Check if trips board
   const rankCounts = {}
   parsedBoard.forEach(c => { rankCounts[c.rank] = (rankCounts[c.rank] || 0) + 1 })
@@ -3039,7 +3214,7 @@ const buildCoachExplanation = (heroCards, boardCards, boardAnalysis, language) =
     let hasPocketPair = false
     
     if (parsedHero.length >= 2) {
-      const sortedHero = [...parsedHero].sort((a, b) => rankValues[b.rank] - rankValues[a.rank])
+      const sortedHero = [...parsedHero].sort((a, b) => getCardRankValue(b) - getCardRankValue(a))
       r1 = sortedHero[0].rank
       r2 = sortedHero[1].rank
       hasPocketPair = r1 === r2
@@ -3804,6 +3979,74 @@ const coachExplanation = computed(() => {
   line-height: 1.5;
 }
 
+.spot-heading-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.review-pill,
+.live-context-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.22rem 0.55rem;
+  border: 1px solid rgba(217, 173, 88, 0.3);
+  border-radius: var(--radius-pill);
+  background: rgba(217, 173, 88, 0.08);
+  color: var(--accent-primary-strong);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.live-review-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid rgba(217, 173, 88, 0.3);
+  border-left: 3px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  background: rgba(217, 173, 88, 0.07);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+.live-review-banner strong {
+  color: var(--accent-primary-strong);
+}
+
+.live-price-context {
+  margin-bottom: 1rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid rgba(217, 173, 88, 0.26);
+  border-radius: var(--radius-md);
+  background: rgba(217, 173, 88, 0.055);
+}
+
+.live-price-context__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.live-price-context__heading strong {
+  color: var(--text-primary);
+  font: 760 0.76rem/1.4 var(--font-family-mono);
+}
+
+.live-price-context p {
+  margin: 0.45rem 0 0;
+  color: var(--text-tertiary);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
 .spot-input-bar {
   align-items: flex-start;
   margin: 0;
@@ -3922,6 +4165,16 @@ const coachExplanation = computed(() => {
   margin: 0;
   padding-top: 0.75rem;
   border-top: 1px solid var(--border-subtle);
+}
+.snapshot-review-boundary {
+  margin: 0 0 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border-left: 2px solid var(--accent-primary);
+  border-radius: var(--radius-sm);
+  background: rgba(217, 173, 88, 0.06);
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  line-height: 1.5;
 }
 
 .price-lab-card {
@@ -4361,6 +4614,12 @@ const coachExplanation = computed(() => {
   font-family: var(--font-family-mono);
   color: var(--text-primary);
   margin-left: 0.2rem;
+}
+.legend-weighting {
+  color: var(--text-tertiary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 /* Bottom description panel (Progressive Disclosure) */
@@ -5089,6 +5348,15 @@ const coachExplanation = computed(() => {
   box-shadow: 0 0 10px rgba(217, 173, 88, 0.15);
 }
 
+.interactive-card-slot:focus-visible,
+.clear-slot-btn:focus-visible,
+.picker-close-btn:focus-visible,
+.card-option:focus-visible,
+.picker-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 .interactive-card-slot .card-view {
   width: 100% !important;
   height: 100% !important;
@@ -5163,7 +5431,7 @@ const coachExplanation = computed(() => {
 .picker-modal-content {
   position: relative;
   width: 100%;
-  max-width: 380px;
+  max-width: 420px;
   background: rgba(20, 15, 12, 0.98);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -5179,16 +5447,24 @@ const coachExplanation = computed(() => {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
   background: transparent;
   border: none;
   color: var(--text-tertiary);
   font-size: 1.5rem;
   cursor: pointer;
   line-height: 1;
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
 .picker-close-btn:hover {
   color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .picker-title {
@@ -5219,13 +5495,13 @@ const coachExplanation = computed(() => {
 
 .picker-header-row, .picker-row {
   display: grid;
-  grid-template-columns: 32px repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: 34px repeat(4, 1fr);
+  gap: 5px;
   align-items: center;
 }
 
 .picker-header-cell, .picker-cell {
-  height: 24px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5246,30 +5522,38 @@ const coachExplanation = computed(() => {
 }
 
 .card-option {
+  width: 100%;
+  padding: 0;
+  color: inherit;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 4px;
   cursor: pointer;
   font-family: var(--font-family-mono);
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
   user-select: none;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.card-option:hover {
+.card-option:hover:not(:disabled) {
   background: var(--accent-primary-strong);
   color: #000 !important;
   border-color: var(--accent-primary);
+  transform: translateY(-1px);
 }
 
+.card-option:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.card-option:disabled,
 .card-option.disabled {
   opacity: 0.15;
   cursor: not-allowed;
   background: transparent;
   border-color: transparent;
-  pointer-events: none;
 }
 
 .card-option.red { color: #ff6b6e; }
@@ -5284,12 +5568,17 @@ const coachExplanation = computed(() => {
 
 .picker-btn {
   flex: 1;
+  min-height: 40px;
   padding: 0.5rem;
   border-radius: var(--radius-sm);
   font-weight: 800;
   font-size: 0.8rem;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.picker-btn:active {
+  transform: scale(0.98);
 }
 
 .clear-btn {
@@ -6227,6 +6516,17 @@ const coachExplanation = computed(() => {
 
   .card-slots-and-notice {
     flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picker-modal-content,
+  .card-option,
+  .picker-btn,
+  .interactive-card-slot,
+  .hero-card-slots {
+    animation: none !important;
+    transition: none !important;
   }
 }
 </style>

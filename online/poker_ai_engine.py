@@ -14,7 +14,7 @@ from typing import Optional
 import httpx
 
 from online.ai_schemas import AIDecisionRequest, AIDecision
-from online.ai_providers import PROVIDER_ALLOWLIST, resolve_endpoint
+from online.ai_providers import provider_client, provider_headers, resolve_provider_endpoint
 from online.ai_action_parser import parse_response
 
 logger = logging.getLogger(__name__)
@@ -25,12 +25,9 @@ class PokerAIEngine:
 
     async def review_match(self, observations: dict, ai_config: dict) -> str:
         import json
-        provider_key = ai_config.get('provider_name', '').lower()
-        provider_info = PROVIDER_ALLOWLIST.get(provider_key)
-        if not provider_info:
-            raise ValueError('Unknown AI provider')
+        provider_key = ai_config.get('provider_name', '').strip().lower()
         model = ai_config.get('model', '')
-        endpoint, protocol = resolve_endpoint(provider_info, model, ai_config.get('base_url'))
+        endpoint, protocol = resolve_provider_endpoint(provider_key, model, ai_config.get('base_url'))
         prompt = (
             'Analyze the human player\'s performance in this completed heads-up Texas Hold\'em match using only the public match data below.\n'
             'Return ONLY a valid JSON object with two keys: "zh" (Simplified Chinese) and "en" (English).\n'
@@ -48,11 +45,10 @@ class PokerAIEngine:
             '- Be direct, specific, and insightful like a poker coach. Avoid generic filler or hedging disclaimers such as "sample is small so cannot judge definitively".\n\n'
             + json.dumps(observations, ensure_ascii=False)
         )
+        api_key = ai_config.get('api_key', '')
         if protocol == 'gemini':
-            raw = await _call_gemini(endpoint, ai_config.get('api_key', ''), prompt, max_tokens=3600, timeout_seconds=60.0)
-        else:
-            raw = await _call_openai_compat(endpoint, ai_config.get('api_key', ''), model, prompt, max_tokens=3600, timeout_seconds=60.0)
-        return raw
+            return await _call_gemini(endpoint, api_key, prompt, max_tokens=3600, timeout_seconds=60.0)
+        return await _call_openai_compat(endpoint, api_key, model, prompt, max_tokens=3600, timeout_seconds=60.0)
 
     async def decide(self, request: AIDecisionRequest, ai_config: dict) -> AIDecision:
         available = request.available_actions
@@ -60,30 +56,23 @@ class PokerAIEngine:
             return AIDecision(action="FOLD", parse_status="emergency_fallback",
                               fallback_reason="no available actions")
 
-        provider_key = ai_config.get("provider_name", "").lower()
+        provider_key = ai_config.get("provider_name", "").strip().lower()
         model        = ai_config.get("model", "")
         api_key      = ai_config.get("api_key", "")
         custom_url   = ai_config.get("base_url") or None
 
-        provider_info = PROVIDER_ALLOWLIST.get(provider_key)
-        if not provider_info:
-            logger.warning("PokerAIEngine: unknown provider '%s'", provider_key)
-            return self._fallback(available, "unknown provider", to_call=request.to_call)
-
         try:
-            endpoint, protocol = resolve_endpoint(provider_info, model, custom_url)
+            endpoint, protocol = resolve_provider_endpoint(provider_key, model, custom_url)
         except ValueError:
-            return self._fallback(available, "no endpoint", to_call=request.to_call)
+            return self._fallback(available, "invalid provider configuration", to_call=request.to_call)
 
         prompt = _build_prompt(request)
 
         try:
             if protocol == "gemini":
-                raw = await _call_gemini(endpoint, api_key, prompt)
+                raw = await _call_gemini(endpoint, api_key, prompt, retry=False)
             else:
-                raw = await _call_openai_compat(endpoint, api_key, model, prompt)
-
-            logger.info("AI[%s] h=%s %s → %r", provider_key, request.hand_number, request.stage, raw)
+                raw = await _call_openai_compat(endpoint, api_key, model, prompt, retry=False)
 
             result = parse_response(raw, available)
             if result.action == "RAISE" and result.amount is None:
@@ -93,19 +82,20 @@ class PokerAIEngine:
             return AIDecision(
                 action=result.action, amount=result.amount,
                 confidence=result.confidence, reason=result.reason,
+                confidence_reported=result.confidence_reported,
                 strategy_tags=result.strategy_tags,
                 parse_status=result.parse_status, fallback_reason=result.fallback_reason,
             )
 
-        except httpx.TimeoutException:
+        except (asyncio.TimeoutError, httpx.TimeoutException):
             logger.warning("PokerAIEngine: timeout")
             return self._fallback(available, "timeout", to_call=request.to_call)
         except httpx.HTTPStatusError as e:
-            logger.warning("PokerAIEngine: HTTP %s — %s", e.response.status_code, e.response.text[:120])
+            logger.warning("PokerAIEngine: HTTP %s", e.response.status_code)
             return self._fallback(available, f"HTTP {e.response.status_code}", to_call=request.to_call)
         except Exception as e:
-            logger.error("PokerAIEngine: error: %s", e, exc_info=True)
-            return self._fallback(available, str(e)[:80], to_call=request.to_call)
+            logger.warning("PokerAIEngine: response failed (%s)", type(e).__name__)
+            return self._fallback(available, "provider request or response failed", to_call=request.to_call)
 
     def _fallback(self, available: list, reason: str, to_call: int = 0) -> AIDecision:
         valid = {a["action"] for a in available}
@@ -199,13 +189,14 @@ def _build_prompt(req: AIDecisionRequest) -> str:
 
 # ── LLM callers ───────────────────────────────────────────────────────────────
 
-def _get_http_timeout(timeout_seconds: Optional[float] = None) -> httpx.Timeout:
-    if timeout_seconds is not None:
-        return httpx.Timeout(timeout_seconds + 5.0, connect=10.0, read=timeout_seconds, write=10.0)
-    total_timeout = float(os.getenv("AI_TIMEOUT", "25.0"))
+def ai_turn_timeout() -> float:
+    return float(os.getenv("AI_TIMEOUT", "25.0"))
+
+
+def _get_http_timeout(timeout_seconds: float) -> httpx.Timeout:
     connect_timeout = float(os.getenv("AI_CONNECT_TIMEOUT", "10.0"))
-    read_timeout = float(os.getenv("AI_READ_TIMEOUT", "25.0"))
-    return httpx.Timeout(total_timeout, connect=connect_timeout, read=read_timeout, write=10.0)
+    read_timeout = float(os.getenv("AI_READ_TIMEOUT", str(timeout_seconds)))
+    return httpx.Timeout(timeout_seconds, connect=connect_timeout, read=read_timeout, write=10.0)
 
 
 def _extract_openai_text(data: dict) -> str:
@@ -228,37 +219,36 @@ def _extract_gemini_text(data: dict) -> str:
     return "\n".join(selected).strip()
 
 
-async def _call_openai_compat(endpoint: str, api_key: str, model: str, prompt: str, max_tokens: int = 1000, timeout_seconds: Optional[float] = None) -> str:
+async def _provider_json(endpoint: str, protocol: str, api_key: str, payload: dict, timeout_seconds: Optional[float], retry: bool) -> dict:
+    budget = timeout_seconds if timeout_seconds is not None else ai_turn_timeout()
+
+    async def request() -> dict:
+        async with provider_client(_get_http_timeout(budget)) as client:
+            attempts = 2 if retry else 1
+            for attempt in range(attempts):
+                try:
+                    response = await client.post(endpoint, headers=provider_headers(protocol, api_key), json=payload)
+                    response.raise_for_status()
+                    return response.json()
+                except (httpx.TimeoutException, httpx.RequestError):
+                    if attempt + 1 == attempts:
+                        raise
+                    await asyncio.sleep(0.5)
+
+    return await asyncio.wait_for(request(), timeout=budget)
+
+
+async def _call_openai_compat(endpoint: str, api_key: str, model: str, prompt: str, max_tokens: int = 1000, timeout_seconds: Optional[float] = None, *, retry: bool = True) -> str:
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
         "temperature": 0.8,
     }
-    timeout = _get_http_timeout(timeout_seconds)
-    last_exc = None
-    for attempt in range(2):
-        try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.post(
-                    endpoint,
-                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                    json=payload,
-                )
-                resp.raise_for_status()
-                return _extract_openai_text(resp.json())
-        except (httpx.TimeoutException, httpx.RequestError) as exc:
-            last_exc = exc
-            if attempt == 0:
-                logger.warning("PokerAIEngine: OpenAI HTTP call failed (%s), retrying (attempt 1/2)...", exc)
-                await asyncio.sleep(0.5)
-            else:
-                logger.warning("PokerAIEngine: OpenAI HTTP call failed after retry (%s)", exc)
-                raise last_exc
+    return _extract_openai_text(await _provider_json(endpoint, 'openai', api_key, payload, timeout_seconds, retry))
 
 
-async def _call_gemini(endpoint: str, api_key: str, prompt: str, max_tokens: int = 1000, timeout_seconds: Optional[float] = None) -> str:
-    url = f"{endpoint}?key={api_key}"
+async def _call_gemini(endpoint: str, api_key: str, prompt: str, max_tokens: int = 1000, timeout_seconds: Optional[float] = None, *, retry: bool = True) -> str:
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -272,28 +262,9 @@ async def _call_gemini(endpoint: str, api_key: str, prompt: str, max_tokens: int
             {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
         ]
     }
-    timeout = _get_http_timeout(timeout_seconds)
-    last_exc = None
-    for attempt in range(2):
-        try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.post(url, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-                try:
-                    return _extract_gemini_text(data)
-                except (KeyError, IndexError):
-                    import json
-                    with open("debug_gemini_error.json", "w") as f:
-                        json.dump(data, f, indent=2)
-                    logger.warning("Gemini extraction failed. Raw response: %s", data)
-                    raise RuntimeError("Gemini empty response (likely safety filter or immediate stop sequence)")
-        except (httpx.TimeoutException, httpx.RequestError) as exc:
-            last_exc = exc
-            if attempt == 0:
-                logger.warning("PokerAIEngine: Gemini HTTP call failed (%s), retrying (attempt 1/2)...", exc)
-                await asyncio.sleep(0.5)
-            else:
-                logger.warning("PokerAIEngine: Gemini HTTP call failed after retry (%s)", exc)
-                raise last_exc
+    data = await _provider_json(endpoint, 'gemini', api_key, payload, timeout_seconds, retry)
+    try:
+        return _extract_gemini_text(data)
+    except (KeyError, IndexError, TypeError):
+        raise ValueError('Gemini returned no readable text.') from None
 

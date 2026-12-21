@@ -1,5 +1,9 @@
 <template>
-  <div class="table-stage-container">
+  <div
+    class="table-stage-container"
+    role="region"
+    :aria-label="isAiRoom ? (isZh ? 'AI 扑克牌桌' : 'AI poker table') : (isZh ? '扑克牌桌' : 'Poker table')"
+  >
     <div class="table-surface" :class="{ 'hero-turn': isMyTurn }">
 
       <!-- ── Opponent Seat (Top) ───────────────────────── -->
@@ -17,9 +21,15 @@
         <div v-else class="waiting-seat waiting-invite-card">
           <div class="waiting-seat-header">
             <span class="waiting-dot"></span>
-            <span>{{ isZh ? '等待好友入座' : 'Waiting for friend to join' }}</span>
+            <span>
+              {{ canInviteOpponent
+                ? (isZh ? '等待好友入座' : 'Waiting for friend to join')
+                : isAiRoom
+                  ? (isZh ? 'AI 正在准备入座' : 'AI is taking its seat')
+                  : (isZh ? '正在准备牌桌' : 'Preparing the table') }}
+            </span>
           </div>
-          <div v-if="onlineStore.roomId" class="waiting-invite-actions">
+          <div v-if="onlineStore.roomId && canInviteOpponent" class="waiting-invite-actions">
             <code class="waiting-room-code" :title=" isZh ? '房间 ID' : 'Room ID'">{{ onlineStore.roomId }}</code>
             <button type="button" class="waiting-copy-btn" @click="copyRoomInvite">
               {{ inviteCopied ? (isZh ? '已复制链接' : 'Link copied!') : (isZh ? '复制邀请链接' : 'Copy invite link') }}
@@ -36,7 +46,14 @@
 
       <!-- ── Center Area: Board & Pot ──────────────────── -->
       <div class="center-zone">
-        <div class="center-status" :class="{ 'is-hidden': !centerStatus }" :aria-hidden="!centerStatus">
+        <div
+          class="center-status"
+          :class="{ 'is-hidden': !centerStatus }"
+          :aria-hidden="!centerStatus"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
           {{ centerStatus }}
         </div>
         <CommunityCards
@@ -72,7 +89,7 @@
 
 <script setup>
 import { isZh } from '@/i18n/locale.js'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useOnlineStore } from '@/stores/online'
 import { ElMessage } from 'element-plus'
 import PlayerSeat from '@/components/online/PlayerSeat.vue'
@@ -88,18 +105,31 @@ const props = defineProps({
 
 const onlineStore = useOnlineStore()
 const inviteCopied = ref(false)
+let inviteCopiedTimer = null
+const isAiRoom = computed(() => onlineStore.roomMode === 'human_vs_ai')
+const canInviteOpponent = computed(() => onlineStore.roomMode === 'hvsh')
 
-function copyRoomInvite() {
+async function copyRoomInvite() {
   if (!onlineStore.roomId) return
   const inviteUrl = `${window.location.origin}/?room=${onlineStore.roomId}`
-  navigator.clipboard?.writeText(inviteUrl).then(() => {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+    await navigator.clipboard.writeText(inviteUrl)
     inviteCopied.value = true
     ElMessage.success(isZh.value ? `邀请链接已复制（房间 ${onlineStore.roomId}）` : `Invite link copied (${onlineStore.roomId})`)
-    setTimeout(() => { inviteCopied.value = false }, 2200)
-  }).catch(() => {
-    ElMessage.error(isZh.value ? '复制失败，请手动复制房间号' : 'Failed to copy invite link')
-  })
+    if (inviteCopiedTimer) window.clearTimeout(inviteCopiedTimer)
+    inviteCopiedTimer = window.setTimeout(() => {
+      inviteCopied.value = false
+      inviteCopiedTimer = null
+    }, 2200)
+  } catch {
+    ElMessage.error(isZh.value ? '复制失败，请从网址列复制邀请链接' : 'Copy failed. Use the invite URL in the address bar.')
+  }
 }
+
+onBeforeUnmount(() => {
+  if (inviteCopiedTimer) window.clearTimeout(inviteCopiedTimer)
+})
 
 function seatResult(id) {
  const result=onlineStore.latestHandResult
@@ -161,16 +191,22 @@ const isOpponentTurn = computed(() =>
   props.perceptualState === 'ai_action_revealed'
 )
 
-const isDimmed = computed(() => isOpponentThinking.value)
-
 const centerStatus = computed(() => {
   if (onlineStore.latestHandResult) return null
   if (props.perceptualState === 'player_turn') return isZh.value ? '轮到你行动' : 'Your turn'
-  if (props.perceptualState === 'submitting_action') return isZh.value ? '等待行动确认' : 'Waiting for confirmation'
+  if (props.perceptualState === 'submitting_action') return null
   if (isOpponentThinking.value) return null
   if (props.perceptualState === 'ai_action_revealed') return isZh.value ? '对手已行动' : 'Move played'
-  if (!onlineStore.opponentPlayer) return isZh.value ? '等待对手入座' : 'Waiting for opponent'
-  if (['waiting','waiting_for_players'].includes(onlineStore.publicState?.game_status)) return isZh.value ? '等待对手入座' : 'Waiting for opponent'
+  if (!onlineStore.opponentPlayer) {
+    return isAiRoom.value
+      ? (isZh.value ? 'AI 正在入座' : 'AI is taking its seat')
+      : (isZh.value ? '等待对手入座' : 'Waiting for opponent')
+  }
+  if (['waiting','waiting_for_players'].includes(onlineStore.publicState?.game_status)) {
+    return isAiRoom.value
+      ? (isZh.value ? 'AI 牌桌正在准备' : 'Preparing the AI table')
+      : (isZh.value ? '等待对手入座' : 'Waiting for opponent')
+  }
   return null
 })
 </script>
@@ -263,20 +299,6 @@ const centerStatus = computed(() => {
   transition: opacity 0.4s ease;
 }
 
-.center-zone.dimmed {
-  opacity: 0.5;
-  filter: saturate(0.82);
-}
-
-.board-dimmed {
-  opacity: 0.35;
-  filter: blur(1px);
-  transition: opacity 0.3s ease, filter 0.3s ease;
-}
-
-.result-floating-overlay { position:absolute; bottom:0; left:50%; transform:translateX(-50%); width:auto; max-width:calc(100% - 1rem); min-height:2.5rem; z-index:30; }
-
-
 .waiting-seat {
   background-color: rgba(18, 27, 33, 0.78);
   padding: 0.75rem 1.5rem;
@@ -335,7 +357,7 @@ const centerStatus = computed(() => {
 }
 
 .waiting-copy-btn {
-  min-height: 32px;
+  min-height: 44px;
   padding: 0.22rem 0.7rem;
   border-radius: var(--radius-pill);
   background: linear-gradient(180deg, var(--accent-primary-strong), var(--accent-primary));
@@ -385,15 +407,6 @@ const centerStatus = computed(() => {
   to { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
 }
 
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.3s ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-
 /* ── Desktop / tablet landscape ───────────────────────────
    Same interaction model as mobile (≤720px): action bar sits *below* the
    table in normal flow, the hand result appears in the reserved slot under
@@ -428,7 +441,6 @@ const centerStatus = computed(() => {
  .center-zone :deep(.pot-container) { flex-direction:row; gap:.55rem; padding:.3rem 1rem; }
  .center-zone :deep(.card-view), .center-zone :deep(.card-placeholder) { width:var(--c); }
  .seat-zone :deep(.cards-area .card-view) { width:calc(var(--c) * .92); }
- .result-floating-overlay { max-width:calc(100% - 1rem); }
 }
 
 @media (max-width:720px) {
@@ -440,7 +452,6 @@ const centerStatus = computed(() => {
  .center-status { font-size:.75rem; padding:.2rem .6rem; }
  .center-zone :deep(.card-view), .center-zone :deep(.card-placeholder) { width:40px; }
  .center-zone :deep(.cards-row) { gap:4px; }
- .result-floating-overlay { max-width:calc(100% - 1rem); }
  .seat-top :deep(.ai-status-pulse) { padding:.2rem .6rem; }
  .seat-top :deep(.status-content) { font-size:.75rem; }
  .seat-top :deep(.pulse-ring) { display:none; }

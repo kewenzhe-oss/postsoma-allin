@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 import httpx
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -7,66 +8,48 @@ from online.ws_schemas import (
 )
 from online.room_manager import room_manager
 from online.connection_manager import connection_manager
-from online.ai_providers import PROVIDER_ALLOWLIST, resolve_endpoint as _resolve_endpoint
+from online.ai_providers import (
+    PROVIDER_ALLOWLIST, provider_client, provider_headers, resolve_provider_endpoint,
+)
 
 router = APIRouter()
 
 
-async def _call_openai_compat(endpoint: str, api_key: str, model: str) -> tuple[bool, str, str | None]:
-    """Test-call an OpenAI-compatible /chat/completions endpoint."""
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": "Reply with OK only."}],
-        "max_tokens": 5
-    }
+async def _test_provider(endpoint: str, protocol: str, api_key: str, model: str) -> tuple[bool, str, str | None]:
+    if protocol == "gemini":
+        payload = {
+            "contents": [{"parts": [{"text": "Reply with OK only."}]}],
+            "generationConfig": {"maxOutputTokens": 128},
+        }
+    else:
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": "Reply with OK only."}],
+            "max_tokens": 5,
+        }
+
     try:
-        test_timeout = httpx.Timeout(15.0, connect=8.0)
-        async with httpx.AsyncClient(timeout=test_timeout) as client:
-            response = await client.post(endpoint, headers=headers, json=payload)
+        async with provider_client(httpx.Timeout(15.0, connect=8.0)) as client:
+            response = await asyncio.wait_for(
+                client.post(endpoint, headers=provider_headers(protocol, api_key), json=payload),
+                timeout=15.0,
+            )
         if response.status_code == 200:
             return True, "Connection verified", None
-        err_msg = response.text[:100].strip() if response.text else "No details"
-        return False, f"Provider returned {response.status_code}: {err_msg}", f"HTTP_{response.status_code}"
-    except httpx.TimeoutException:
+        return False, f"Provider returned {response.status_code}", f"HTTP_{response.status_code}"
+    except (asyncio.TimeoutError, httpx.TimeoutException):
         return False, "Connection timed out after 15 seconds", "TIMEOUT"
-    except Exception:
-        return False, "Connection failed due to network error", "NETWORK_ERROR"
-
-
-async def _call_gemini(endpoint: str, api_key: str) -> tuple[bool, str, str | None]:
-    """Test-call the Gemini generateContent REST endpoint."""
-    url = f"{endpoint}?key={api_key}"
-    payload = {
-        "contents": [{"parts": [{"text": "Reply with OK only."}]}],
-        "generationConfig": {"maxOutputTokens": 5}
-    }
-    try:
-        test_timeout = httpx.Timeout(15.0, connect=8.0)
-        async with httpx.AsyncClient(timeout=test_timeout) as client:
-            response = await client.post(url, json=payload)
-        if response.status_code == 200:
-            return True, "Connection verified", None
-        err_msg = response.text[:100].strip() if response.text else "No details"
-        return False, f"Provider returned {response.status_code}: {err_msg}", f"HTTP_{response.status_code}"
-    except httpx.TimeoutException:
-        return False, "Connection timed out after 15 seconds", "TIMEOUT"
-    except Exception:
+    except (httpx.RequestError, ValueError):
         return False, "Connection failed due to network error", "NETWORK_ERROR"
 
 
 @router.post("/api/ai/test-connection", response_model=TestConnectionResponse)
 async def test_ai_connection(req: TestConnectionRequest):
-    provider_key = req.provider_name.lower()
-    provider_info = PROVIDER_ALLOWLIST.get(provider_key)
-
-    if not provider_info:
+    provider_key = req.provider_name.strip().lower()
+    if provider_key not in PROVIDER_ALLOWLIST:
         return TestConnectionResponse(
             ok=False,
-            message=f"Provider '{req.provider_name}' is not supported.",
+            message="Unsupported AI provider.",
             error_code="UNSUPPORTED_PROVIDER"
         )
 
@@ -78,33 +61,53 @@ async def test_ai_connection(req: TestConnectionRequest):
             error_code="MISSING_BASE_URL"
         )
 
+    if not req.api_key.strip():
+        return TestConnectionResponse(ok=False, message="An API key is required.", error_code="CONFIG_ERROR")
+
     try:
-        endpoint, protocol = _resolve_endpoint(provider_info, req.model, req.base_url)
+        endpoint, protocol = resolve_provider_endpoint(provider_key, req.model, req.base_url)
     except ValueError as e:
         return TestConnectionResponse(ok=False, message=str(e), error_code="CONFIG_ERROR")
 
-    if protocol == "gemini":
-        ok, message, error_code = await _call_gemini(endpoint, req.api_key)
-    else:
-        ok, message, error_code = await _call_openai_compat(endpoint, req.api_key, req.model)
+    ok, message, error_code = await _test_provider(endpoint, protocol, req.api_key, req.model)
 
     return TestConnectionResponse(ok=ok, model=req.model if ok else None, message=message, error_code=error_code)
 
 
 @router.post("/api/rooms", response_model=CreateRoomResponse)
 async def create_room(req: CreateRoomRequest):
-    ai_config_dict = req.ai_config.model_dump() if req.ai_config else None
+    ai_config_dict = None
+    if req.mode == "human_vs_ai":
+        if req.ai_config is None:
+            raise HTTPException(status_code=422, detail="AI configuration is required for human_vs_ai mode.")
+        provider_name = req.ai_config.provider_name.strip().lower()
+        model = req.ai_config.model.strip()
+        api_key = req.ai_config.api_key.strip()
+        if not model:
+            raise HTTPException(status_code=422, detail="A model name is required.")
+        if not api_key:
+            raise HTTPException(status_code=422, detail="An API key is required.")
+        try:
+            resolve_provider_endpoint(provider_name, model, req.ai_config.base_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+        ai_config_dict = req.ai_config.model_dump()
+        ai_config_dict["provider_name"] = provider_name
+        ai_config_dict["model"] = model
+        ai_config_dict["api_key"] = api_key
+    elif req.ai_config is not None:
+        raise HTTPException(status_code=422, detail="AI configuration is only used in AI rooms.")
+
     room_id, session = room_manager.create_room(mode=req.mode, ai_config=ai_config_dict)
     player_id = str(uuid.uuid4())[:8]
     player_token = str(uuid.uuid4())
     session.add_player(player_id, req.display_name, player_token)
-    
+
     if req.mode == "human_vs_ai":
-        ai_name = req.ai_config.provider_name.capitalize() + " AI" if req.ai_config else "AI Player"
+        ai_name = provider_name.capitalize() + " AI"
         session.add_player("ai_seat", ai_name, "")
-        # Trigger start
-        session.check_start()
-        
+
     return CreateRoomResponse(room_id=room_id, player_id=player_id, player_token=player_token)
 
 @router.post("/api/rooms/{room_id}/join", response_model=JoinRoomResponse)
@@ -119,59 +122,89 @@ async def join_room(room_id: str, req: JoinRoomRequest):
     player_id = str(uuid.uuid4())[:8]
     player_token = str(uuid.uuid4())
     session.add_player(player_id, req.display_name, player_token)
-    
-    # Try to start hand if room is full
-    session.check_start()
-    
+    room_manager.touch_room(room_id)
+
     return JoinRoomResponse(player_id=player_id, player_token=player_token)
 
 @router.websocket("/ws/rooms/{room_id}")
-async def websocket_endpoint(websocket: WebSocket, room_id: str, token: str):
+async def websocket_endpoint(websocket: WebSocket, room_id: str, token: str = ""):
     session = room_manager.get_room(room_id)
-    if not session:
+    if not session or getattr(session, "closed", False):
+        await websocket.accept()
         await websocket.close(code=4004, reason="Room not found")
         return
-        
+
     player_id = session.tokens.get(token)
-    if not player_id:
+    if not player_id or not str(player_id).strip():
+        await websocket.accept()
         await websocket.close(code=4003, reason="Invalid token")
         return
 
-    await connection_manager.connect(websocket, room_id, player_id)
-    session.set_presence(player_id, True)
-    
-    # Replay past events to newly connected client to hydrate hand history & thoughts
-    await connection_manager.replay_events_for_player(websocket, room_id, player_id)
+    connection = await connection_manager.connect(websocket, room_id, player_id)
+    if connection is None:
+        return
+    room_manager.touch_room(room_id)
 
-    # Send initial state
-    await connection_manager.broadcast_state(room_id)
-    
     try:
         while True:
-            data = await websocket.receive_json()
-            if data.get('type') == 'leave_room':
-                session.set_presence(player_id, False, left=True)
-                await connection_manager.broadcast_state(room_id)
-                await websocket.close()
+            if not connection_manager.is_current(room_id, player_id, connection=connection):
                 break
-            if data.get('type') == 'start_next_hand':
+            try:
+                data = await websocket.receive_json()
+            except WebSocketDisconnect:
+                break
+            except (ValueError, TypeError, KeyError, RuntimeError):
+                if not await connection_manager.send_to(
+                    connection,
+                    {"type": "error", "error_code": "INVALID_MESSAGE", "message": "Invalid message format"},
+                ):
+                    break
+                continue
+
+            if not connection_manager.is_current(room_id, player_id, connection=connection):
+                break
+            if not isinstance(data, dict):
+                if not await connection_manager.send_to(
+                    connection,
+                    {"type": "error", "error_code": "INVALID_MESSAGE", "message": "Invalid message format"},
+                ):
+                    break
+                continue
+
+            message_type = data.get("type")
+            if message_type == "leave_room":
+                session.set_presence(player_id, False, left=True)
+                break
+            if message_type == "start_next_hand":
                 session.trigger_next_hand()
                 continue
-            if data.get('type') == 'retry_match_review':
+            if message_type == "retry_match_review":
                 session.retry_match_review()
                 continue
+
             # Expecting WSPlayerAction shape: {"action": "CALL", "amount": 10}
-            action_req = WSPlayerAction(**data)
-            
+            try:
+                action_req = WSPlayerAction(**data)
+            except (TypeError, ValueError):
+                if not await connection_manager.send_to(
+                    connection,
+                    {"type": "error", "error_code": "INVALID_MESSAGE", "message": "Invalid message format"},
+                ):
+                    break
+                continue
+
             success = session.submit_action(player_id, action_req.action, action_req.amount)
             if not success:
-                await websocket.send_json({"type": "error", "message": "Action rejected"})
-                
+                if not await connection_manager.send_to(
+                    connection,
+                    {"type": "error", "error_code": "ACTION_REJECTED", "message": "Action rejected"},
+                ):
+                    break
+
     except WebSocketDisconnect:
         pass
     finally:
-        # A replaced socket must not disconnect the newer connection.
-        if connection_manager.active_connections.get(room_id, {}).get(player_id) is websocket:
-            connection_manager.disconnect(room_id, player_id)
-            session.set_presence(player_id, False, left=session.absent_players.get(player_id) == 'left')
+        removed = connection_manager.disconnect(room_id, player_id, connection=connection)
+        if removed and room_manager.get_room(room_id) is session and not getattr(session, "closed", False):
+            session.set_presence(player_id, False)
             await connection_manager.broadcast_state(room_id)

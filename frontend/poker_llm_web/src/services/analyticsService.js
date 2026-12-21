@@ -14,32 +14,17 @@ import {
   isLocalHostname,
   isValidGaId
 } from '@/config/analytics'
+import { analyticsPath, analyticsReferrer } from './analyticsUrls.js'
 
 let isInitialized = false
 let lastTrackedPath = null
+let pendingUmamiView = null
 
-function sanitizePath(rawPath) {
-  if (!rawPath || typeof rawPath !== 'string') return '/'
-  const [pathname] = rawPath.split('?')
-  if (pathname.startsWith('/room/')) {
-    return '/room/[redacted]'
-  }
-  return pathname || '/'
-}
-
-function sanitizeUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== 'string') return rawUrl
-  try {
-    const parsed = new URL(rawUrl, window.location.origin)
-    if (parsed.pathname.startsWith('/room/')) {
-      parsed.pathname = '/room/[redacted]'
-      parsed.search = ''
-      parsed.hash = ''
-    }
-    return parsed.toString()
-  } catch {
-    return sanitizePath(rawUrl)
-  }
+function flushUmamiView() {
+  if (!pendingUmamiView || typeof window.umami?.track !== 'function') return
+  const view = pendingUmamiView
+  pendingUmamiView = null
+  window.umami.track(defaults => ({ ...defaults, ...view }))
 }
 
 export function initAnalytics(router) {
@@ -69,9 +54,12 @@ export function initAnalytics(router) {
 
     window.gtag('set', 'linker', { domains: CROSS_DOMAIN_LIST })
     window.gtag('js', new Date())
+    const origin = window.location.origin
     window.gtag('set', {
       project_name: GA_PROJECT_NAME,
-      cognitive_layer: GA_COGNITIVE_LAYER
+      cognitive_layer: GA_COGNITIVE_LAYER,
+      page_location: origin + analyticsPath(window.location.href, origin),
+      page_referrer: analyticsReferrer(document.referrer, origin)
     })
 
     if (hasRollup) {
@@ -108,14 +96,12 @@ export function initAnalytics(router) {
   if (UMAMI_WEBSITE_ID && UMAMI_SCRIPT_URL && !document.getElementById('postsoma-umami-script')) {
     window.__postsomaUmamiBeforeSend = (_type, payload) => {
       if (!payload || typeof payload !== 'object') return payload
-      const next = { ...payload }
-      if (typeof next.url === 'string') {
-        next.url = sanitizePath(next.url)
+      const origin = window.location.origin
+      return {
+        ...payload,
+        url: analyticsPath(payload.url, origin),
+        referrer: analyticsReferrer(payload.referrer, origin)
       }
-      if (typeof next.referrer === 'string' && next.referrer.includes('/room/')) {
-        next.referrer = sanitizeUrl(next.referrer)
-      }
-      return next
     }
 
     const umamiScript = document.createElement('script')
@@ -123,7 +109,9 @@ export function initAnalytics(router) {
     umamiScript.defer = true
     umamiScript.src = UMAMI_SCRIPT_URL
     umamiScript.setAttribute('data-website-id', UMAMI_WEBSITE_ID)
+    umamiScript.setAttribute('data-auto-track', 'false')
     umamiScript.setAttribute('data-before-send', '__postsomaUmamiBeforeSend')
+    umamiScript.addEventListener('load', flushUmamiView, { once: true })
     document.head.appendChild(umamiScript)
   }
 
@@ -134,19 +122,29 @@ export function trackPageView(path, title) {
   if (typeof window === 'undefined') return
   if (isLocalHostname(window.location.hostname)) return
 
-  const safePath = sanitizePath(path)
+  const origin = window.location.origin
+  const safePath = analyticsPath(path, origin)
   if (lastTrackedPath === safePath) return
+  const referrer = lastTrackedPath ? origin + lastTrackedPath : analyticsReferrer(document.referrer, origin)
   lastTrackedPath = safePath
 
-  const pageTitle = title || document.title
+  const pageTitle = safePath === '/room/' || safePath === '/other' ? 'POSTSOMA · ALLIN' : title || document.title
+  const pageLocation = origin + safePath
 
   if (typeof window.gtag === 'function') {
+    window.gtag('set', { page_location: pageLocation, page_referrer: referrer, page_title: pageTitle })
     window.gtag('event', 'page_view', {
       page_path: safePath,
-      page_location: sanitizeUrl(window.location.href),
+      page_location: pageLocation,
+      page_referrer: referrer,
       page_title: pageTitle,
       project_name: GA_PROJECT_NAME,
       cognitive_layer: GA_COGNITIVE_LAYER
     })
+  }
+
+  if (UMAMI_WEBSITE_ID && UMAMI_SCRIPT_URL) {
+    pendingUmamiView = { url: safePath, referrer, title: pageTitle }
+    flushUmamiView()
   }
 }

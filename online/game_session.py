@@ -32,7 +32,7 @@ from online.ai_schemas import (
 from online.opponent_model import OpponentModelTracker
 from online.decision_memory import DecisionMemory
 from online.ai_prompt_builder import build_opponent_profile_summary
-from online.poker_ai_engine import PokerAIEngine
+from online.poker_ai_engine import PokerAIEngine, ai_turn_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +41,23 @@ _ai_engine = PokerAIEngine()  # stateless singleton
 
 
 class GameSession:
-    def __init__(self, room_id: str, mode: str, ai_config: Optional[Dict[str, Any]] = None):
+    def __init__(
+        self,
+        room_id: str,
+        mode: str,
+        ai_config: Optional[Dict[str, Any]] = None,
+        connection_grace_seconds: Optional[float] = None,
+        wait_for_connections: bool = False,
+    ):
         self.room_id = room_id
         self.mode = mode
         self.ai_config = ai_config  # BYOKProviderConfig dict — never logged or serialized
+        self.wait_for_connections = wait_for_connections
+        self.connection_grace_seconds = (
+            30.0 if connection_grace_seconds is None else max(0.0, float(connection_grace_seconds))
+        )
+        self.closed = False
+        self.closed_reason: Optional[str] = None
 
         self.adapter = OnlinePokerEngineAdapter()
         self.players_connected: Dict[str, bool] = {}
@@ -52,9 +65,15 @@ class GameSession:
         self.turn_timer_task: Optional[asyncio.Task] = None
         self._delayed_start_task: Optional[asyncio.Task] = None
         self._review_task: Optional[asyncio.Task] = None
+        self._runout_task: Optional[asyncio.Task] = None
         self._last_match_review_args: Optional[tuple] = None
         self.turn_timeout_seconds = 60
         self.tokens: Dict[str, str] = {}  # token -> player_id
+        self._disconnect_tasks: Dict[str, asyncio.Task] = {}
+        self._turn_timer_player_id: Optional[str] = None
+        self._turn_timer_started_at: Optional[float] = None
+        self._turn_remaining_seconds: Optional[float] = None
+        self._paused_turn_player_id: Optional[str] = None
 
         # Session-level AI intelligence (cleared on session end, never persisted)
         self._opponent_model: Optional[OpponentModelTracker] = None
@@ -67,6 +86,9 @@ class GameSession:
 
         # Event listeners (for broadcasting to websockets)
         self.on_event_generated: Optional[Callable[[EngineEvent], None]] = None
+        self.on_room_close_requested: Optional[Callable[[str], None]] = None
+        self.on_game_over: Optional[Callable[[], None]] = None
+        self.on_activity: Optional[Callable[[], None]] = None
 
         # Serial lock: ensures only one AI routine runs at a time.
         # Prevents the race where a slow LLM call from the previous street
@@ -88,8 +110,21 @@ class GameSession:
                 display_name=display_name,
             )
 
+    def _players_ready_for_start(self) -> bool:
+        if self.closed or self.absent_players or not self.adapter.can_start_hand():
+            return False
+        if not self.wait_for_connections:
+            return True
+        human_ids = [seat.player_id for seat in self.adapter.seats if seat.player_id != AI_SEAT_ID]
+        return all(self.players_connected.get(player_id, False) for player_id in human_ids)
+
     def check_start(self):
+        if self.closed or self.absent_players:
+            return
+        if not self._players_ready_for_start():
+            return
         if self.adapter.can_start_hand() and not self.adapter.event_log():
+            self._reset_turn_timer_tracking()
             events = self.adapter.start_hand()
             self._dispatch_events(events)
             # Track hand_started from this path too
@@ -97,7 +132,7 @@ class GameSession:
                 if ev.type == "hand_started":
                     self._on_hand_started(ev)
             if self.adapter.can_advance_street():
-                asyncio.create_task(self._run_all_in_runout())
+                self._start_runout_task()
             else:
                 self._restart_turn_timer()
 
@@ -107,12 +142,13 @@ class GameSession:
     # ── Action submission ─────────────────────────────────────────────────────
 
     def submit_action(self, player_id: str, action: str, amount: Optional[int] = None) -> bool:
-        if self.absent_players:
+        if self.closed or self.absent_players:
             return False
         result = self.adapter.submit_action(player_id, action, amount, step_all_in=True)
         if not result.accepted:
             return False
 
+        self._notify_activity()
         self._dispatch_events(result.events)
 
         # Track public actions for opponent model + AI history
@@ -124,6 +160,7 @@ class GameSession:
             elif ev.type == "hand_finished":
                 self._on_hand_finished(ev)
 
+        self._reset_turn_timer_tracking()
         self._restart_turn_timer()
 
         if any(e.type == "hand_finished" for e in result.events):
@@ -136,11 +173,11 @@ class GameSession:
                 hf_ev = next((e for e in result.events if e.type == "hand_finished"), None)
                 self._end_game(self._extract_deciding_hand(hf_ev))
             else:
-                self._delayed_start_task = asyncio.create_task(self._delayed_start_next_hand())
+                self._schedule_delayed_start()
         elif self.adapter.can_advance_street():
             if self.turn_timer_task:
                 self.turn_timer_task.cancel()
-            asyncio.create_task(self._run_all_in_runout())
+            self._start_runout_task()
 
         return True
 
@@ -163,7 +200,7 @@ class GameSession:
                         hf_ev = next((e for e in events if e.type == "hand_finished"), None)
                         self._end_game(self._extract_deciding_hand(hf_ev))
                     else:
-                        self._delayed_start_task = asyncio.create_task(self._delayed_start_next_hand())
+                        self._schedule_delayed_start()
                     break
         except asyncio.CancelledError:
             pass
@@ -259,18 +296,93 @@ class GameSession:
     # ── AI turn ───────────────────────────────────────────────────────────────
 
     def set_presence(self, player_id, connected, left=False):
+        if self.closed:
+            return
+
+        was_connected = self.players_connected.get(player_id, False)
         self.players_connected[player_id] = connected
+
         if connected:
+            self._cancel_disconnect_grace(player_id)
+            had_absent = player_id in self.absent_players
             self.absent_players.pop(player_id, None)
-            if not self.absent_players:
-                if self.adapter.get_public_state().can_start_next_hand:
-                    self._delayed_start_task = asyncio.create_task(self._delayed_start_next_hand())
-                else:
-                    self._restart_turn_timer()
+            self._notify_activity()
+            if had_absent or not was_connected:
+                self._resume_after_presence()
+            return
+
+        self.absent_players[player_id] = 'left' if left else 'disconnected'
+        self._pause_turn_timer()
+        self._cancel_delayed_start()
+        self._notify_activity()
+
+        if left:
+            self._cancel_disconnect_grace(player_id)
+            self._request_room_close("player_left")
+            return
+
+        self._schedule_disconnect_grace(player_id)
+
+    def _resume_after_presence(self):
+        if self.closed or self.absent_players:
+            return
+
+        public_state = self.adapter.get_public_state()
+        if public_state.can_start_next_hand:
+            self._schedule_delayed_start()
+        elif not self.adapter.event_log():
+            self.check_start()
+            if not self.adapter.event_log():
+                self._restart_turn_timer()
         else:
-            self.absent_players[player_id] = 'left' if left else 'disconnected'
-            if self.turn_timer_task:
-                self.turn_timer_task.cancel()
+            self._restart_turn_timer()
+
+    def _schedule_delayed_start(self):
+        if self.closed or self.absent_players:
+            return
+        if self._delayed_start_task and not self._delayed_start_task.done():
+            return
+        try:
+            self._delayed_start_task = asyncio.create_task(self._delayed_start_next_hand())
+        except RuntimeError:
+            self._delayed_start_task = None
+
+    def _cancel_delayed_start(self):
+        if self._delayed_start_task and not self._delayed_start_task.done():
+            self._delayed_start_task.cancel()
+        self._delayed_start_task = None
+
+    def _start_runout_task(self):
+        if self.closed:
+            return
+        if self._runout_task and not self._runout_task.done():
+            return
+        self._runout_task = asyncio.create_task(self._run_all_in_runout())
+
+    def _reset_turn_timer_tracking(self):
+        self._turn_timer_player_id = None
+        self._turn_timer_started_at = None
+        self._turn_remaining_seconds = None
+        self._paused_turn_player_id = None
+
+    def _pause_turn_timer(self):
+        if self.turn_timer_task:
+            self.turn_timer_task.cancel()
+
+        if (
+            self._turn_timer_player_id is not None
+            and self._turn_timer_started_at is not None
+            and self._turn_remaining_seconds is not None
+        ):
+            try:
+                now = asyncio.get_running_loop().time()
+            except RuntimeError:
+                now = self._turn_timer_started_at
+            elapsed = max(0.0, now - self._turn_timer_started_at)
+            self._turn_remaining_seconds = max(0.0, self._turn_remaining_seconds - elapsed)
+            self._paused_turn_player_id = self._turn_timer_player_id
+
+        self._turn_timer_started_at = None
 
     def _restart_turn_timer(self):
         # Cancel whatever is running (AI routine or human timer).
@@ -280,16 +392,37 @@ class GameSession:
         if self.turn_timer_task:
             self.turn_timer_task.cancel()
 
-        if self.absent_players:
+        if self.closed or self.absent_players:
             return
         current_turn = self.adapter.current_turn_player_id()
         if not current_turn:
+            self._reset_turn_timer_tracking()
             return
 
         if current_turn == AI_SEAT_ID and self.mode == "human_vs_ai" and self.ai_config:
+            self._turn_timer_player_id = current_turn
+            self._turn_timer_started_at = None
+            self._turn_remaining_seconds = None
+            self._paused_turn_player_id = None
             self.turn_timer_task = asyncio.create_task(self._ai_turn_routine())
         else:
-            self.turn_timer_task = asyncio.create_task(self._turn_timer_routine(current_turn))
+            if (
+                current_turn == self._turn_timer_player_id
+                and self._turn_remaining_seconds is not None
+                and self._turn_timer_started_at is None
+            ):
+                remaining = self._turn_remaining_seconds
+            else:
+                remaining = float(self.turn_timeout_seconds)
+
+            self._turn_timer_player_id = current_turn
+            self._turn_remaining_seconds = remaining
+            try:
+                self._turn_timer_started_at = asyncio.get_running_loop().time()
+            except RuntimeError:
+                self._turn_timer_started_at = None
+            self._paused_turn_player_id = None
+            self.turn_timer_task = asyncio.create_task(self._turn_timer_routine(current_turn, remaining))
 
     async def _ai_turn_routine(self):
         """
@@ -328,8 +461,18 @@ class GameSession:
                 await asyncio.sleep(0)
 
                 version = (request.hand_number, request.stage, len(self.adapter.event_log()))
-                for attempt in range(2):
-                    decision = await _ai_engine.decide(request, self.ai_config)
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + ai_turn_timeout()
+                for _ in range(2):
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        break
+                    try:
+                        decision = await asyncio.wait_for(
+                            _ai_engine.decide(request, self.ai_config), timeout=remaining,
+                        )
+                    except asyncio.TimeoutError:
+                        break
                     current = self.adapter.get_public_state()
                     if (self._current_hand_number, current.stage, len(self.adapter.event_log())) != version or self.adapter.current_turn_player_id() != AI_SEAT_ID:
                         return
@@ -350,6 +493,7 @@ class GameSession:
                         "amount": decision.amount,
                         "thought_summary": reason_text[:300],
                         "confidence": decision.confidence,
+                        "confidence_reported": decision.confidence_reported,
                         "strategy_tags": tags_list,
                         "parse_status": decision.parse_status,
                     }
@@ -373,7 +517,7 @@ class GameSession:
                 raise  # Re-raise so asyncio cleans up the task properly
 
             except Exception as e:
-                logger.error("AI turn routine failed: %s", e, exc_info=True)
+                logger.error("AI turn routine failed (%s)", type(e).__name__)
                 self._dispatch_events([self.adapter._add_event("ai_unavailable", {"message": "AI 暂时不可用，牌局暂停。请重新连接以重试。"})])
 
     def _build_decision_request(self) -> AIDecisionRequest:
@@ -431,6 +575,7 @@ class GameSession:
             "ai_player_id": thought.ai_player_id,
             "thought_summary": thought.thought_summary[:300],  # hard cap
             "confidence": thought.confidence,
+            "confidence_reported": thought.confidence_reported,
             "strategy_tags": thought.strategy_tags,
             "parse_status": thought.parse_status,
         })
@@ -492,6 +637,7 @@ class GameSession:
         self._dispatch_events([game_over_ev])
         state_ev = self.adapter._add_event("state_updated", {"trigger": "game_over"})
         self._dispatch_events([state_ev])
+        self._notify_game_over()
         if review_enabled:
             self._last_match_review_args = (stats, winner_payload, final_stacks)
             try:
@@ -502,10 +648,11 @@ class GameSession:
                 self._dispatch_events([self.adapter._add_event('ai_match_review', {'status': 'error'})])
 
     def retry_match_review(self):
-        if not self.adapter._game_over or not self._last_match_review_args:
+        if self.closed or not self.adapter._game_over or not self._last_match_review_args:
             return
         if self._review_task and not self._review_task.done():
             return
+        self._notify_activity()
         stats, winner_payload, final_stacks = self._last_match_review_args
         try:
             self._review_task = asyncio.get_running_loop().create_task(
@@ -661,28 +808,21 @@ class GameSession:
         try:
             raw = await _ai_engine.review_match(observations, self.ai_config)
             review = self._extract_json_object(raw)
-            if isinstance(review, dict):
-                zh_section = self._normalize_review_section(review.get('zh'))
-                en_section = self._normalize_review_section(review.get('en'))
-                if not zh_section and not en_section:
-                    top_level = self._normalize_review_section(review)
-                    zh_section = top_level
-                    en_section = top_level
-                elif zh_section and not en_section:
-                    en_section = zh_section
-                elif en_section and not zh_section:
-                    zh_section = en_section
-            else:
-                cleaned_raw = (raw or '').strip()
-                if len(cleaned_raw) < 12:
-                    raise ValueError('Invalid match review')
-                zh_section = cleaned_raw[:3000]
-                en_section = cleaned_raw[:3000]
+            if not isinstance(review, dict):
+                raise ValueError('Invalid match review')
+            zh_section = self._normalize_review_section(review.get('zh'))
+            en_section = self._normalize_review_section(review.get('en'))
+            if not zh_section and not en_section:
+                zh_section = en_section = self._normalize_review_section(review)
+            elif not en_section:
+                en_section = zh_section
+            elif not zh_section:
+                zh_section = en_section
             if not zh_section or not en_section:
                 raise ValueError('Invalid match review')
             payload = {'status': 'ready', 'zh': zh_section, 'en': en_section}
-        except Exception:
-            logger.warning('AI match review failed for room %s', self.room_id, exc_info=True)
+        except Exception as error:
+            logger.warning('AI match review failed (%s)', type(error).__name__)
             payload = {'status': 'error'}
         self._dispatch_events([self.adapter._add_event('ai_match_review', payload)])
 
@@ -690,11 +830,14 @@ class GameSession:
 
     def trigger_next_hand(self):
         """Immediately trigger next hand if the previous hand is finished, skipping remaining delay."""
-        if not self.adapter.get_public_state().can_start_next_hand:
+        if self.closed or self.absent_players or not self.adapter.get_public_state().can_start_next_hand:
+            return
+        if self.wait_for_connections and not self._players_ready_for_start():
             return
         if self._delayed_start_task and not self._delayed_start_task.done():
             self._delayed_start_task.cancel()
-        asyncio.create_task(self._start_hand_now())
+        self._notify_activity()
+        self._delayed_start_task = asyncio.create_task(self._start_hand_now())
 
     async def _delayed_start_next_hand(self):
         try:
@@ -704,20 +847,24 @@ class GameSession:
             pass
 
     async def _start_hand_now(self):
-        if self.absent_players:
+        if self.closed or self.absent_players:
             logger.info("Cannot start next hand: absent players %s", self.absent_players)
+            return
+        if self.wait_for_connections and not self._players_ready_for_start():
+            logger.info("Cannot start next hand: players are not connected")
             return
         if not self.adapter.get_public_state().can_start_next_hand:
             logger.info("Cannot start next hand: can_start_next_hand is False")
             return
         try:
+            self._reset_turn_timer_tracking()
             events = self.adapter.start_hand()
             self._dispatch_events(events)
             for ev in events:
                 if ev.type == "hand_started":
                     self._on_hand_started(ev)
             if self.adapter.can_advance_street():
-                asyncio.create_task(self._run_all_in_runout())
+                self._start_runout_task()
             else:
                 self._restart_turn_timer()
         except ValueError as e:
@@ -726,15 +873,124 @@ class GameSession:
     # ── Event dispatch ────────────────────────────────────────────────────────
 
     def _dispatch_events(self, events: List[EngineEvent]):
-        if self.on_event_generated:
+        if self.on_event_generated and not self.closed:
             for ev in events:
                 self.on_event_generated(ev)
 
+    # ── Presence grace and lifecycle cleanup ──────────────────────────────────
+
+    def _notify_activity(self):
+        if self.closed or not self.on_activity:
+            return
+        try:
+            self.on_activity()
+        except Exception:
+            logger.warning("Room activity callback failed for %s", self.room_id, exc_info=True)
+
+    def _notify_game_over(self):
+        if not self.on_game_over:
+            return
+        try:
+            self.on_game_over()
+        except Exception:
+            logger.warning("Game-over callback failed for %s", self.room_id, exc_info=True)
+
+    def _schedule_disconnect_grace(self, player_id: str):
+        self._cancel_disconnect_grace(player_id)
+        if self.closed or self.adapter._game_over:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(self._disconnect_grace_expired(player_id))
+        self._disconnect_tasks[player_id] = task
+        task.add_done_callback(lambda done, pid=player_id: self._discard_disconnect_task(pid, done))
+
+    def _discard_disconnect_task(self, player_id: str, task: asyncio.Task):
+        if self._disconnect_tasks.get(player_id) is task:
+            self._disconnect_tasks.pop(player_id, None)
+
+    def _cancel_disconnect_grace(self, player_id: str):
+        task = self._disconnect_tasks.pop(player_id, None)
+        if task and not task.done():
+            task.cancel()
+
+    async def _disconnect_grace_expired(self, player_id: str):
+        try:
+            await asyncio.sleep(self.connection_grace_seconds)
+        except asyncio.CancelledError:
+            return
+        if self.closed:
+            return
+        if self.absent_players.get(player_id) == 'disconnected':
+            current_task = asyncio.current_task()
+            if self._disconnect_tasks.get(player_id) is current_task:
+                self._disconnect_tasks.pop(player_id, None)
+            self._request_room_close("connection_timeout")
+
+    def _request_room_close(self, reason: str):
+        if self.closed:
+            return
+        if self.on_room_close_requested:
+            try:
+                self.on_room_close_requested(reason)
+                return
+            except Exception:
+                logger.warning("Room close callback failed for %s", self.room_id, exc_info=True)
+        self.cleanup(reason=reason)
+
+    def cleanup(self, reason: str = "room_closed"):
+        if self.closed:
+            return
+        self.closed = True
+        self.closed_reason = reason
+
+        try:
+            current_task = asyncio.current_task()
+        except RuntimeError:
+            current_task = None
+
+        tasks = [
+            self.turn_timer_task,
+            self._delayed_start_task,
+            self._review_task,
+            self._runout_task,
+            *self._disconnect_tasks.values(),
+        ]
+        for task in tasks:
+            if task and task is not current_task and not task.done():
+                task.cancel()
+
+        self.turn_timer_task = None
+        self._delayed_start_task = None
+        self._review_task = None
+        self._runout_task = None
+        self._disconnect_tasks.clear()
+        self._turn_timer_player_id = None
+        self._turn_timer_started_at = None
+        self._turn_remaining_seconds = None
+        self._paused_turn_player_id = None
+        self.tokens.clear()
+        self.ai_config = None
+        self.players_connected.clear()
+        self._last_match_review_args = None
+        self._opponent_model = None
+        self._decision_memory = DecisionMemory()
+        self._hand_action_history.clear()
+        self._current_hand_ai_thoughts.clear()
+        self.on_event_generated = None
+        self.on_room_close_requested = None
+        self.on_game_over = None
+        self.on_activity = None
+
     # ── Human turn timeout ────────────────────────────────────────────────────
 
-    async def _turn_timer_routine(self, player_id: str):
+    async def _turn_timer_routine(self, player_id: str, delay: Optional[float] = None):
         try:
-            await asyncio.sleep(self.turn_timeout_seconds)
+            await asyncio.sleep(self.turn_timeout_seconds if delay is None else delay)
+            if self.closed or self.absent_players:
+                return
             if self.adapter.current_turn_player_id() == player_id:
                 self.submit_action(player_id, "FOLD")
         except asyncio.CancelledError:

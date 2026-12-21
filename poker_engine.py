@@ -208,7 +208,7 @@ class PokerTable:
                 self.last_full_raise = increment
             self.current_bet = player.bet_in_round
             self.acted_at_bet[player.name] = self.current_bet
-            self.log_action(player, action, bet_amount, behavior)
+            self.log_action(player, action, bet_amount, behavior, raise_to=target_total)
             return True
 
         elif action == Action.ALL_IN:
@@ -216,22 +216,31 @@ class PokerTable:
                 return False
             bet_amount = player.place_bet(player.chips)
             self.pot += bet_amount
-            if player.bet_in_round > self.current_bet:
+            is_raise = player.bet_in_round > self.current_bet
+            raise_to = None
+            if is_raise:
                 increment = player.bet_in_round - self.current_bet
                 if increment >= self.last_full_raise:
                     self.last_full_raise = increment
                 self.current_bet = player.bet_in_round
+                raise_to = player.bet_in_round
             self.acted_at_bet[player.name] = self.current_bet
-            self.log_action(player, action, bet_amount, behavior)
+            self.log_action(player, action, bet_amount, behavior, raise_to=raise_to)
             return True
 
         return False
 
     def can_raise(self, player):
+        has_actionable_opponent = any(
+            p is not player and p.is_active and not p.folded and not p.all_in and p.chips > 0
+            for p in self.players
+        )
+        if not has_actionable_opponent:
+            return False
         previous = self.acted_at_bet.get(player.name)
         return previous is None or previous == 0 or self.current_bet - previous >= self.last_full_raise
 
-    def log_action(self, player: Player, action: Action, amount: int = 0, behavior: str = ""):
+    def log_action(self, player: Player, action: Action, amount: int = 0, behavior: str = "", raise_to: Optional[int] = None):
         """记录玩家行动"""
         gameAction = GameAction(
             hand_number=self.hand_number,
@@ -241,7 +250,8 @@ class PokerTable:
             amount=amount,
             pot=self.pot,
             player_chips=player.chips,
-            behavior=behavior
+            behavior=behavior,
+            raise_to=raise_to
         )
         self.action_history.append(gameAction)
 
@@ -257,6 +267,8 @@ class PokerTable:
             "player_chips": player.chips,
             "behavior": behavior
         }
+        if raise_to is not None:
+            action_record["raise_to"] = raise_to
         self.game_log.append(action_record)
 
     def is_round_complete(self) -> bool:
@@ -344,7 +356,14 @@ class PokerTable:
 
         # 设置行动顺序，从庄家后第一个玩家开始
         if len(self.players) > 0:
-            self.current_player_idx = (self.dealer_position + 1) % len(self.players)
+            start_idx = (self.dealer_position + 1) % len(self.players)
+            self.current_player_idx = start_idx
+            for offset in range(len(self.players)):
+                idx = (start_idx + offset) % len(self.players)
+                candidate = self.players[idx]
+                if candidate.is_active and not candidate.folded and not candidate.all_in:
+                    self.current_player_idx = idx
+                    break
 
     def evaluate_hand(self, player: Player) -> Tuple[HandRank, List[int]]:
         """评估玩家的最佳牌型"""
@@ -703,8 +722,8 @@ class PokerTable:
         active_players = [p for p in self.players if p.is_active and not p.folded]
         if len(active_players) <= 1:
             # 只有一个玩家，直接获胜
-            winner = active_players[0]
-            self.award_pot([winner])
+            if active_players:
+                self.award_pot([active_players[0]])
             return
 
         # 评估每个玩家的牌型
@@ -744,12 +763,18 @@ class PokerTable:
         self.game_log.append(showdown_record)
 
         # 分配奖池
-        self.award_pot(best_players)
+        self.award_pot(best_players, hand_rankings=player_hands)
 
-    def award_pot(self, winners: List[Player]):
-        """将奖池分配给赢家（支持边池计算）"""
-        if not winners:
+    def award_pot(
+        self,
+        winners: List[Player],
+        hand_rankings: Optional[Dict[str, Tuple[HandRank, List[int]]]] = None,
+    ):
+        """将奖池分配给赢家（支持多人边池，按每层独立选赢家）"""
+        if not winners or self.pot <= 0:
             return
+
+        total_pot = self.pot
 
         # 按照玩家的总下注金额排序（从小到大）
         # 注意：需要包括所有已下注的玩家（包括弃牌的），因为他们已经投入了筹码
@@ -758,12 +783,59 @@ class PokerTable:
 
         # 计算主池和边池
         previous_bet = 0
-        total_awards = {player.name: 0 for player in winners}  # 记录每个获胜者获得的总筹码
+        total_awards: Dict[str, int] = {player.name: 0 for player in winners}  # 记录每个获胜者获得的总筹码
         side_pots_info = []  # 记录边池信息用于日志
         refunds = {p.name: 0 for p in self.players}
+        actual_winners: List[Player] = []
+        non_folded_players = [p for p in self.players if p.is_active and not p.folded]
 
-        for i, player in enumerate(all_players):
-            current_bet = player.total_bet
+        def award_layer_winner(player: Player, amount: int):
+            player.chips += amount
+            total_awards[player.name] = total_awards.get(player.name, 0) + amount
+            if player not in actual_winners:
+                actual_winners.append(player)
+
+        def select_layer_winners(candidates: List[Player]) -> List[Player]:
+            if not candidates:
+                return []
+
+            winners_in_layer = [winner for winner in winners if winner in candidates]
+            if hand_rankings:
+                best_hand = None
+                best_players = []
+                for candidate in candidates:
+                    hand = hand_rankings.get(candidate.name)
+                    if hand is None:
+                        hand = self.evaluate_hand(candidate)
+                    if best_hand is None or self.compare_hands(hand, best_hand) > 0:
+                        best_hand = hand
+                        best_players = [candidate]
+                    elif self.compare_hands(hand, best_hand) == 0:
+                        best_players.append(candidate)
+                return best_players
+
+            if winners_in_layer:
+                return winners_in_layer
+
+            best_hand = None
+            best_players = []
+            for candidate in candidates:
+                hand = self.evaluate_hand(candidate)
+                if best_hand is None or self.compare_hands(hand, best_hand) > 0:
+                    best_hand = hand
+                    best_players = [candidate]
+                elif self.compare_hands(hand, best_hand) == 0:
+                    best_players.append(candidate)
+            return best_players
+
+        def odd_chip_priority(player: Player) -> int:
+            if not self.players:
+                return 0
+            player_index = self.players.index(player)
+            return (player_index - self.dealer_position - 1) % len(self.players)
+
+        for level_player in all_players:
+            current_bet = level_player.total_bet
             bet_diff = current_bet - previous_bet
 
             if bet_diff <= 0:
@@ -771,102 +843,96 @@ class PokerTable:
 
             # 计算当前层级的池额（边池）
             # 参与该层级池的玩家数量 = 所有下注 >= current_bet 的玩家
-            eligible_players = [p for p in all_players if p.total_bet >= current_bet]
-            players_in_pot = len(eligible_players)
-            current_pot = bet_diff * players_in_pot
-            if players_in_pot == 1:
-                eligible_players[0].chips += current_pot
-                refunds[eligible_players[0].name] += current_pot
+            contributors = [p for p in all_players if p.total_bet >= current_bet]
+            current_pot = bet_diff * len(contributors)
+
+            # 只有单一出资者的未匹配层才退款
+            if len(contributors) == 1:
+                sole_contributor = contributors[0]
+                sole_contributor.chips += current_pot
+                refunds[sole_contributor.name] += current_pot
+                side_pots_info.append({
+                    "pot_level": len(side_pots_info) + 1,
+                    "pot_amount": current_pot,
+                    "bet_threshold": current_bet,
+                    "eligible_players": [sole_contributor.name],
+                    "winners": [],
+                    "refunded": True,
+                    "award_per_winner": current_pot,
+                })
                 previous_bet = current_bet
                 continue
 
-            # 找出在当前池中的获胜者
-            # 只有未弃牌且下注 >= current_bet 的玩家才能争夺该池
-            current_winners = [w for w in winners if w.total_bet >= current_bet]
+            eligible_players = [p for p in contributors if p.is_active and not p.folded]
+            # 该层所有出资者均已弃牌时，死钱仍按存活玩家的牌力决胜。
+            winner_candidates = eligible_players or non_folded_players or contributors
+            layer_winners = select_layer_winners(winner_candidates)
 
-            if current_winners:
-                # 计算每个获胜者应得的筹码
-                award_per_winner = current_pot // len(current_winners)
-                remainder = current_pot % len(current_winners)
-
-                # 分配筹码
-                for winner in current_winners:
-                    winner.chips += award_per_winner
-                    total_awards[winner.name] += award_per_winner
-                if remainder > 0 and current_winners:
-                    current_winners[0].chips += remainder
-                    total_awards[current_winners[0].name] += remainder
-
-                # 记录边池信息
-                side_pots_info.append({
-                    "pot_level": len(side_pots_info) + 1,
-                    "pot_amount": current_pot,
-                    "bet_threshold": current_bet,
-                    "eligible_players": [p.name for p in eligible_players],
-                    "winners": [w.name for w in current_winners],
-                    "award_per_winner": award_per_winner
-                })
+            award_per_winner = current_pot // len(layer_winners)
+            remainder = current_pot % len(layer_winners)
+            for winner in layer_winners:
+                award_layer_winner(winner, award_per_winner)
+            if remainder > 0:
+                odd_chip_winner = min(layer_winners, key=odd_chip_priority)
+                award_layer_winner(odd_chip_winner, remainder)
             else:
-                # 如果当前边池没有赢家（比如赢家是全押玩家，筹码不足参与该边池），
-                # 则该边池应该退还给所有有资格参与该边池的玩家
-                award_per_player = current_pot // len(eligible_players)
-                remainder = current_pot % len(eligible_players)
+                odd_chip_winner = None
 
-                for player in eligible_players:
-                    player.chips += award_per_player
-                    refunds[player.name] += award_per_player
-                    # 注意：退还的筹码不计入total_awards，因为这不是赢来的
-                if remainder > 0:
-                    eligible_players[0].chips += remainder
-                    refunds[eligible_players[0].name] += remainder
-
-                # 记录边池退还信息
-                side_pots_info.append({
-                    "pot_level": len(side_pots_info) + 1,
-                    "pot_amount": current_pot,
-                    "bet_threshold": current_bet,
-                    "eligible_players": [p.name for p in eligible_players],
-                    "winners": [],  # 无赢家，退还
-                    "refunded": True,
-                    "award_per_winner": award_per_player
-                })
+            pot_info = {
+                "pot_level": len(side_pots_info) + 1,
+                "pot_amount": current_pot,
+                "bet_threshold": current_bet,
+                "eligible_players": [p.name for p in (eligible_players or contributors)],
+                "winners": [w.name for w in layer_winners],
+                "award_per_winner": award_per_winner,
+            }
+            if odd_chip_winner:
+                pot_info["odd_chip_winner"] = odd_chip_winner.name
+            side_pots_info.append(pot_info)
 
             previous_bet = current_bet
+
+        result_winners: List[Player] = []
+        for winner in list(winners) + actual_winners:
+            if winner not in result_winners:
+                result_winners.append(winner)
+        for winner in result_winners:
+            total_awards.setdefault(winner.name, 0)
 
         # 记录奖池分配（包含边池信息）
         pot_award_record = {
             "type": 5,
             "hand_number": self.hand_number,
-            "pot": self.pot,
+            "pot": total_pot,
             "side_pots": side_pots_info,
             "winners": [{
                 "player_name": player.name,
-                "amount": total_awards[player.name]
-            } for player in winners]
+                "amount": total_awards.get(player.name, 0)
+            } for player in result_winners]
         }
 
         self.game_result_log[self.hand_number] = GameResult(
             hand_number=self.hand_number,
-            pot=self.pot,
+            pot=total_pot,
             stage=self.stage,
             community_cards=self.community_cards,
             winners=[GameWinnerInfo(
                 player_name=player.name,
-                amount=total_awards[player.name],
+                amount=total_awards.get(player.name, 0),
                 hand=player.hand
-            ) for player in winners]
+            ) for player in result_winners]
         )
 
         self.game_log.append(pot_award_record)
         self.last_settlement = {
             'hand_number': self.hand_number,
-            'contested_pot': self.pot - sum(refunds.values()),
+            'contested_pot': total_pot - sum(refunds.values()),
             'players': [{'player_id': p.name, 'invested': p.total_bet,
                 'received': total_awards.get(p.name, 0), 'returned': refunds[p.name],
                 'net_change': total_awards.get(p.name, 0) + refunds[p.name] - p.total_bet,
                 'final_stack': p.chips} for p in self.players]
         }
-        self.last_awarded_pot = self.pot
+        self.last_awarded_pot = total_pot
         self.pot = 0
 
 

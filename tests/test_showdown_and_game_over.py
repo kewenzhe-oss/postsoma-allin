@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from engine_info import Card, Suit, GameStage
 from poker_engine import PokerTable, HandRank, Player
@@ -112,6 +114,13 @@ async def test_game_over_carries_deciding_hand_data():
 
     events = session.adapter.start_hand()
     session._dispatch_events(events)
+    first, second = session.adapter.table.players
+    first.hand = [Card(Suit.SPADE, 14), Card(Suit.HEART, 14)]
+    second.hand = [Card(Suit.DIAMOND, 7), Card(Suit.CLUB, 6)]
+    session.adapter.table.deck = [
+        Card(Suit.HEART, 4), Card(Suit.SPADE, 3), Card(Suit.HEART, 11),
+        Card(Suit.DIAMOND, 9), Card(Suit.CLUB, 2),
+    ]
 
     sb_id = session.adapter.current_turn_player_id()
     bb_id = "p2" if sb_id == "p1" else "p1"
@@ -120,13 +129,11 @@ async def test_game_over_carries_deciding_hand_data():
     session.on_event_generated = lambda ev: captured_events.append(ev)
 
     # SB all-in
-    session.submit_action(sb_id, "ALL_IN")
+    assert session.submit_action(sb_id, "ALL_IN")
     # BB calls all-in, step_all_in advances to showdown via _run_all_in_runout or loop
-    session.submit_action(bb_id, "ALL_IN")
+    assert session.submit_action(bb_id, "ALL_IN")
 
-    # Let asynchronous all-in runout complete (4 streets * 1.2s = 4.8s)
-    import asyncio
-    await asyncio.sleep(5.5)
+    await asyncio.wait_for(session._runout_task, timeout=8)
 
     # Check that game_over event was fired with deciding_hand
     game_over_events = [e for e in captured_events if e.type == "game_over"]

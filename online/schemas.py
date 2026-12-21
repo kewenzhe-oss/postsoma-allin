@@ -38,7 +38,7 @@ class PublicGameState:
     small_blind: int
     big_blind: int
     # ── Game-level status ────────────────────────────
-    # "waiting_for_players" | "in_hand" | "hand_finished" | "game_over"
+    # "waiting_for_players" | "in_hand" | "showdown" | "hand_finished" | "game_over"
     game_status: str = "waiting_for_players"
     # Set when game_status == "game_over"
     match_winner: Optional[Dict[str, Any]] = None

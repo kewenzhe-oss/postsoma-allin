@@ -32,7 +32,6 @@ The project is designed to build a transferable decision habit—not to reward v
 - **Preflop Reference Drill**: compare Raise / Limp / Fold choices inside one explicitly limited scenario.
 - **Price Builder**: build the final pot, calculate required equity, then compare a stated equity assumption.
 - **Explorer**: inspect Hero cards, a flop, made hands, draw-hit probability, board texture, and a simplified manual price experiment.
-- **Scenario Library**: deterministic scheduling and replay over admitted evidence; it does not invent a full-hand continuation.
 
 ### Apply
 
@@ -47,12 +46,13 @@ Friend and AI games are free-play environments with no verified training score. 
 | Data / feature | Evidence type | Scope and limitation |
 |---|---|---|
 | `hu-btn-rfi-100bb-v1` / `baseline-v1` | Internal versioned training reference | Only Heads-up · SB/Button · 100 BB · Unopened Pot · Open 2.5 BB; not solver output and not applicable to 6-max, MTT, BB defend, or different stack/rake/open-size assumptions |
-| `pot-odds-v1` | Verifiable math + frozen exercise inputs | Hero equity is a stated exercise assumption, not equity calculated from cards or a Villain range |
+| `pot-odds-v1` / `pot-odds-catalog-v2` | Fixed math model and current 32-question catalog | Hero equity comes from the exercise assumptions |
 | Explorer outs / Rule of 2/4 | Conceptual aid | Draw-hit probability is not real equity versus a range and cannot independently judge Call/Fold |
-| Scenario Library | Traceable orchestration of admitted truth | The Price Bridge is an independent concept transfer, not the hand's real strategic continuation |
 | Friend / BYOK AI | Free-play outcome and explanation | Does not override a math fact or become authoritative strategy scoring |
 
 See [llms-full.txt](frontend/poker_llm_web/public/llms-full.txt) for the complete machine-readable product boundary.
+
+Scenario Library has a versioned pack and tests in the repository. It is awaiting a public entry point.
 
 ## Architecture
 
@@ -87,10 +87,8 @@ Poker/
 ├── online/                       # FastAPI rooms, WebSocket, AI providers, sessions
 ├── tests/                        # API and online-engine regression tests
 ├── docs/                         # API/WebSocket and architecture notes
-├── prompt/                       # Legacy CLI prompt templates
-├── poker_engine.py               # Legacy poker engine
-├── game_controller.py            # Legacy CLI controller
-├── main.py                       # Legacy multi-AI CLI entry
+├── archive/legacy_cli/           # Archived multi-AI CLI and prompt templates
+├── poker_engine.py               # Poker engine shared by online play and the CLI
 ├── requirements.txt              # Python runtime dependencies
 └── LICENSE                       # MIT License
 ```
@@ -147,16 +145,9 @@ VITE_API_URL=http://localhost:8000
 
 Health check: `http://localhost:8000/health`.
 
-### 4. Optional legacy multi-AI CLI
+### 4. Archived multi-AI CLI
 
-Copy the environment template and add credentials for providers you control:
-
-```bash
-cp .env.example .env
-python3 main.py
-```
-
-Never commit `.env` or an API key. The learning tools do not require an LLM; only BYOK free play and the legacy CLI call model providers.
+The original simulator lives in [archive/legacy_cli](archive/legacy_cli/README.md). Web development starts with FastAPI and Vite.
 
 ## Frontend commands
 
@@ -167,6 +158,7 @@ Run inside `frontend/poker_llm_web`:
 | `npm run dev` | Start the Vite development server |
 | `npm run build` | Generate SEO assets, build the app, and create the static `/about/` entry |
 | `npm run preview` | Preview the production build |
+| `npm run check` | Run the full frontend verification suite |
 | `npm run check:preflop-range` | Validate all 169 hands, frequencies, coordinates, actions, and explanations |
 | `npm run check:pot-odds` | Validate pot-odds formulas, EV boundaries, and the fixed catalog |
 | `npm run check:scenario-library` | Validate evidence, adapters, nodes, scheduling, and safe storage |
@@ -182,7 +174,9 @@ python3 -m pytest
 ## BYOK, privacy, and security
 
 - Training answers, language preference, and review history may be stored in browser localStorage/sessionStorage. There is no learning-account database.
-- BYOK configuration can include an API key cached in localStorage. Connection tests and AI games transmit that credential to the POSTSOMA backend and the selected provider.
+- BYOK keys are kept in browser memory during use. Connection tests and AI games transmit the credential to the POSTSOMA backend and the selected provider. Browser storage can retain non-secret provider settings.
+- Built-in HTTPS endpoints work by default. Operators can opt into trusted endpoint overrides with the comma-separated `BYOK_ALLOWED_HOSTS` setting and restrict outbound traffic at the network layer.
+- GA4 and Umami receive page categories and sanitized referrers. The manual page-view payloads omit invite IDs, query strings and fragments.
 - Room tokens and live state are operational data and are not published in the sitemap, JSON-LD, or `llms.txt`.
 - Current room state lives in server memory and is not guaranteed to survive a restart.
 - Production deployments should restrict `ALLOWED_ORIGINS`, use HTTPS/WSS, and never log API keys or player tokens.

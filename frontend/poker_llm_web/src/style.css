@@ -5,6 +5,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --bg-app: #070504;
   --bg-app-soft: #100b0a;
   --bg-table: #0f4a32;
@@ -185,6 +186,7 @@ button {
   cursor: pointer;
   border: none;
   outline: none;
+  touch-action: manipulation;
 }
 
 button:focus-visible,
@@ -490,4 +492,22 @@ input, textarea, select {
   h1 { font-size: 1.75rem; }
   h2 { font-size: 1.25rem; }
   h3 { font-size: 1.1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-delay: 0ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .el-button:hover,
+  .el-card:hover {
+    transform: none;
+  }
 }

@@ -1,10 +1,39 @@
 <template>
   <div class="action-panel-container">
-    <div class="action-card" :class="{ 'is-disabled': disabled }">
-      
+    <div
+      class="action-card"
+      :class="{ 'is-disabled': disabled, 'is-passive': showPassiveState }"
+    >
+      <transition name="toast-fade">
+        <div
+          v-if="actionSummary"
+          class="action-summary-banner"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {{ actionSummary }}
+        </div>
+      </transition>
+
       <!-- Stage 1: Primary Actions -->
       <transition name="fade-slide" mode="out-in">
-        <div v-if="!isRaising" class="primary-actions" key="primary">
+        <div
+          v-if="showPassiveState"
+          class="passive-state"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          key="passive"
+        >
+          <span class="passive-pulse" aria-hidden="true"></span>
+          <div class="passive-copy">
+            <strong>{{ passiveCopy.title }}</strong>
+            <span>{{ passiveCopy.detail }}</span>
+          </div>
+        </div>
+
+        <div v-else-if="!isRaising" class="primary-actions" key="primary">
           <div class="turn-header" v-if="!disabled || allInAction">
             <div class="turn-prompt" v-if="!disabled">{{ isZh ? '轮到你行动' : 'Your move' }}</div>
             <el-button
@@ -17,8 +46,12 @@
               {{ isZh ? '全押' : 'All-in' }} {{ allInAmount }}
             </el-button>
           </div>
-          
-          <div class="action-buttons">
+
+          <div
+            v-if="actionButtonCount"
+            class="action-buttons"
+            :style="{ '--action-columns': Math.max(1, Math.min(3, actionButtonCount)) }"
+          >
             <el-button
               v-for="act in primaryActions"
               :key="act.action"
@@ -26,6 +59,7 @@
               class="act-btn"
               :class="actionClass(act.action)"
               :disabled="disabled"
+              :aria-keyshortcuts="shortcutKey(act.action) || undefined"
               @click="submit(act.action)"
             >
               <span>{{ actionLabel(act.action, act.amount) }}</span>
@@ -35,10 +69,12 @@
             <!-- The Raise button transitions to Stage 2 -->
             <el-button
               v-if="raiseAction"
+              ref="raiseButton"
               size="large"
               class="act-btn raise-btn"
               :disabled="disabled"
-              @click="isRaising = true"
+              aria-keyshortcuts="R"
+              @click="openRaisePanel(false)"
             >
               <span>{{ currentBet ? (isZh ? '加注' : 'Raise') : (isZh ? '下注' : 'Bet') }}</span>
               <kbd class="hotkey-hint" aria-hidden="true">R</kbd>
@@ -48,24 +84,19 @@
 
         <!-- Stage 2: Raise Control Panel -->
         <div v-else-if="raiseAction && !disabled" class="raise-stage" key="raise">
-          <RaiseControl 
+          <RaiseControl
+            ref="raiseControl"
             :minRaise="raiseAction.min_amount ?? 0"
             :maxRaise="raiseAction.max_amount ?? 0"
             :potAmount="potAmount"
             :currentBet="currentBet"
             :heroBet="heroBet"
-            @cancel="isRaising = false"
+            @cancel="closeRaisePanel(true)"
             @confirm="(amt) => submit('RAISE', amt)"
           />
         </div>
       </transition>
-      
-      <!-- Action Summary Overlay (Shows briefly after AI acts) -->
-      <transition name="toast-fade">
-        <div v-if="actionSummary" class="action-summary-toast">
-          {{ actionSummary }}
-        </div>
-      </transition>
+
     </div>
   </div>
 </template>
@@ -73,10 +104,14 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { isZh } from '@/i18n/locale.js'
+import { useOnlineStore } from '@/stores/online'
 import RaiseControl from './RaiseControl.vue'
+
+const onlineStore = useOnlineStore()
 
 const props = defineProps({
   turnKey: { type:String, default:'' },
+  interactionState: { type:String, default:'' },
   currentBet: { type:Number, default:0 },
   heroBet: { type:Number, default:0 },
   actions: {
@@ -86,6 +121,10 @@ const props = defineProps({
   disabled: {
     type: Boolean,
     default: false
+  },
+  shortcutsEnabled: {
+    type: Boolean,
+    default: true
   },
   potAmount: {
     type: Number,
@@ -100,13 +139,62 @@ const props = defineProps({
 const emit = defineEmits(['submit-action', 'raise-state'])
 
 const isRaising = ref(false)
+const raiseControl = ref(null)
+const raiseButton = ref(null)
+let focusRaiseOnMount = false
+let restoreRaiseFocusOnMount = false
 watch(isRaising, value=>emit('raise-state',value))
+watch(raiseControl, component => {
+  if (!component || !focusRaiseOnMount) return
+  focusRaiseOnMount = false
+  component.focusFirst()
+})
+watch(raiseButton, button => {
+  if (!button || !restoreRaiseFocusOnMount) return
+  restoreRaiseFocusOnMount = false
+  const element = button?.$el || button
+  element?.focus?.()
+})
 
 watch(() => props.turnKey, () => { isRaising.value = false })
 
 const raiseAction = computed(() => props.actions.find(a => a.action === 'RAISE'))
 const allInAction = computed(() => props.actions.find(a => a.action === 'ALL_IN'))
 const primaryActions = computed(() => props.actions.filter(a => a.action !== 'RAISE' && a.action !== 'ALL_IN'))
+const actionButtonCount = computed(() => primaryActions.value.length + (raiseAction.value ? 1 : 0))
+const isAiRoom = computed(() => onlineStore.roomMode === 'human_vs_ai')
+const showPassiveState = computed(() => props.disabled && !!props.interactionState)
+
+const passiveCopy = computed(() => {
+  const zh = isZh.value
+  if (props.interactionState === 'submitting_action') {
+    return {
+      title: zh ? '正在确认行动' : 'Confirming your move',
+      detail: zh ? '牌桌正在同步这次操作。' : 'The table is syncing your action.'
+    }
+  }
+  if (props.interactionState === 'ai_thinking') {
+    return {
+      title: zh ? 'AI 行动中' : 'AI is acting',
+      detail: zh ? 'AI 完成后，你的操作按钮会自动解锁。' : 'Your controls unlock when the AI finishes.'
+    }
+  }
+  if (props.interactionState === 'waiting_for_ai') {
+    return isAiRoom.value
+      ? {
+          title: zh ? '等待 AI 行动' : 'Waiting for the AI',
+          detail: zh ? '局面同步后，你的操作会自动开启。' : 'Your controls unlock when the table is ready.'
+        }
+      : {
+          title: zh ? '等待对手行动' : 'Waiting for your opponent',
+          detail: zh ? '对手行动后，你的操作会自动开启。' : 'Your controls unlock after your opponent acts.'
+        }
+  }
+  return {
+    title: zh ? '正在同步牌桌' : 'Syncing the table',
+    detail: zh ? '请稍候，操作会在轮到你时开启。' : 'Your controls unlock when it is your turn.'
+  }
+})
 
 const allInAmount = computed(() => {
   const value = allInAction.value?.amount || raiseAction.value?.max_amount || ''
@@ -148,17 +236,30 @@ const submit = (action, amount = null) => {
   emit('submit-action', action, amount)
 }
 
-const handleHotkeys = (event) => {
-  if (props.disabled || event.ctrlKey || event.metaKey || event.altKey) return
-  const active = document.activeElement
-  if (active && active.closest('input, textarea, select, [contenteditable="true"]')) return
+function openRaisePanel(moveFocus = false) {
+  focusRaiseOnMount = moveFocus
+  restoreRaiseFocusOnMount = false
+  isRaising.value = true
+}
 
+function closeRaisePanel(restoreFocus = false) {
+  focusRaiseOnMount = false
+  restoreRaiseFocusOnMount = restoreFocus
+  isRaising.value = false
+}
+
+const handleHotkeys = (event) => {
+  if (!props.shortcutsEnabled || props.disabled || event.repeat || event.defaultPrevented ||
+      event.ctrlKey || event.metaKey || event.altKey) return
   const key = event.key.toLowerCase()
   if (key === 'escape' && isRaising.value) {
     event.preventDefault()
-    isRaising.value = false
+    closeRaisePanel(true)
     return
   }
+
+  const active = document.activeElement
+  if (active?.closest?.('input, textarea, select, [contenteditable="true"]')) return
   if (isRaising.value) return
 
   if (key === 'f') {
@@ -175,7 +276,7 @@ const handleHotkeys = (event) => {
     }
   } else if (key === 'r' && raiseAction.value) {
     event.preventDefault()
-    isRaising.value = true
+    openRaisePanel(true)
   }
 }
 
@@ -208,8 +309,55 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 }
 
 .action-card.is-disabled {
-  opacity: 0.38;
-  pointer-events: none;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.action-card.is-passive {
+  width: min(560px, 100%);
+  padding: 0.72rem 0.9rem;
+}
+
+.passive-state {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+}
+
+.passive-pulse {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--accent-turn);
+  box-shadow: 0 0 0 0 rgba(241, 199, 106, 0.32);
+  animation: passive-pulse 1.6s ease-out infinite;
+}
+
+.passive-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+  text-align: left;
+}
+
+.passive-copy strong {
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  font-weight: 850;
+}
+
+.passive-copy span {
+  color: var(--text-tertiary);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+@keyframes passive-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(241, 199, 106, 0.3); }
+  70% { box-shadow: 0 0 0 9px rgba(241, 199, 106, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(241, 199, 106, 0); }
 }
 
 .primary-actions {
@@ -242,7 +390,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 
 .action-buttons {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--action-columns, 3), minmax(0, 1fr));
   gap: 0.65rem;
   justify-content: center;
 }
@@ -305,7 +453,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
   font-weight: 850;
   letter-spacing: 0;
   opacity: 0.95;
-  height: 30px;
+  min-height: 44px;
   padding: 0 0.75rem !important;
   border-radius: var(--radius-pill);
   color: #ffe7dd;
@@ -324,39 +472,42 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
   width: 100%;
 }
 
-.action-summary-toast {
-  position: absolute;
-  top: -60px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--accent-primary);
-  color: var(--text-inverse);
-  padding: 0.75rem 1.5rem;
-  border-radius: var(--radius-pill);
+.action-summary-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  margin-bottom: 0.45rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid rgba(241, 199, 106, 0.34);
+  border-radius: var(--radius-sm);
+  background: rgba(217, 173, 88, 0.12);
+  color: var(--accent-turn);
   font-weight: 850;
-  font-size: 1rem;
-  box-shadow: 0 8px 24px rgba(217, 173, 88, 0.28);
-  z-index: 100;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  text-align: center;
   pointer-events: none;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Transitions */
 .fade-slide-enter-active,
 .fade-slide-leave-active {
-  transition: all 0.25s ease;
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }
 .fade-slide-enter-from { opacity: 0; transform: translateY(10px); }
 .fade-slide-leave-to { opacity: 0; transform: translateY(-10px); }
 
 .toast-fade-enter-active,
 .toast-fade-leave-active {
-  transition: all 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .toast-fade-enter-from,
 .toast-fade-leave-to {
   opacity: 0;
-  transform: translate(-50%, 10px);
+  transform: translateY(-5px);
 }
 
 @media (max-width: 620px) {
@@ -366,10 +517,6 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 
   .action-card {
     padding: 0.85rem;
-  }
-
-  .action-buttons {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .act-btn {
@@ -386,6 +533,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 }
 @media (max-width:720px) {
  .action-card { padding:.55rem .65rem; }
+ .action-card.is-passive { padding:.55rem .7rem; }
  .primary-actions { gap:.4rem; }
  .act-btn { height:48px; font-size:.92rem; }
  .action-buttons { gap:.4rem; }

@@ -5,12 +5,7 @@ export function useAIInteraction(onlineStore) {
   const perceptualState = ref('idle')
   const latestAIAction = ref(null)
   let pendingSignature = null
-  let actionRevealTimer = null
   const clearActionReveal = () => {
-    if (actionRevealTimer) {
-      clearTimeout(actionRevealTimer)
-      actionRevealTimer = null
-    }
     latestAIAction.value = null
   }
   const turnSignature = () => [onlineStore.activeHand?.hand_number, onlineStore.publicState?.stage, onlineStore.publicState?.current_turn_player_id, onlineStore.heroPlayer?.chips, onlineStore.heroPlayer?.bet_in_round].join(':')
@@ -31,6 +26,7 @@ export function useAIInteraction(onlineStore) {
     onlineStore.connectionStatus, onlineStore.absentPlayers,
     onlineStore.rawEventLog.length], () => {
     const next = resolveState()
+    if (onlineStore.connectionStatus !== 'connected') clearActionReveal()
     if (next !== 'player_turn' || turnSignature() !== pendingSignature) pendingSignature = null
     perceptualState.value = pendingSignature === null ? next : 'submitting_action'
   }, { immediate: true, deep: true })
@@ -76,18 +72,14 @@ export function useAIInteraction(onlineStore) {
       }
       const actorId = event.payload?.player_id
       if (event.type === 'player_action_applied' && actorId && actorId !== onlineStore.playerId) {
-        if (actionRevealTimer) clearTimeout(actionRevealTimer)
         latestAIAction.value = {
           action: event.payload.action,
-          amount: event.payload.action === 'RAISE' ? event.payload.bet_in_round : event.payload.amount,
+          amount: event.payload.amount,
+          raiseTo: Number.isFinite(event.payload.raise_to) ? event.payload.raise_to : null,
           isAi: isAI(actorId),
           displayName: event.payload.display_name || null,
           reasoning: null
         }
-        actionRevealTimer = setTimeout(() => {
-          latestAIAction.value = null
-          actionRevealTimer = null
-        }, 2800)
       }
     }
   })

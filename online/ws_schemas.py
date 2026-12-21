@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Optional
+from typing import Literal, Optional
 from pydantic import BaseModel
 
 class BYOKProviderConfig(BaseModel):
@@ -23,7 +23,7 @@ class TestConnectionResponse(BaseModel):
 
 # HTTP Requests / Responses
 class CreateRoomRequest(BaseModel):
-    mode: str = "hvsh"  # or "human_vs_ai"
+    mode: Literal["hvsh", "human_vs_ai"] = "hvsh"
     ai_config: Optional[BYOKProviderConfig] = None
     display_name: str = "Player 1"
 

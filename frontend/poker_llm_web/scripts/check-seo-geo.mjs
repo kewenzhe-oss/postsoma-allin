@@ -11,6 +11,8 @@ import {
   SITE_URL,
   SOURCE_REPOSITORY_URL
 } from '../src/seo/siteMetadata.js'
+import { POT_ODDS_DRILL_VERSION } from '../src/training/drills/pot-odds-v1.js'
+import { POT_ODDS_CATALOG_VERSION, POT_ODDS_QUESTION_CATALOG } from '../src/training/drills/pot-odds-catalog-v2.js'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const rootDir = resolve(scriptDir, '..')
@@ -101,9 +103,14 @@ for (const requiredUrl of [SITE_URL, ABOUT_URL, `${SITE_ORIGIN}/llms-full.txt`, 
 }
 assert(llms.includes(SOURCE_REPOSITORY_URL), 'llms.txt source repository is incorrect')
 assert(llmsFull.includes(SOURCE_REPOSITORY_URL), 'llms-full.txt source repository is incorrect')
-for (const requiredBoundary of ['hu-btn-rfi-100bb-v1', 'baseline-v1', 'pot-odds-v1', 'not solver-calibrated', 'stated exercise assumption']) {
+for (const requiredBoundary of ['hu-btn-rfi-100bb-v1', 'baseline-v1', POT_ODDS_DRILL_VERSION, POT_ODDS_CATALOG_VERSION, 'not solver-calibrated', 'stated exercise assumption']) {
   assert(llmsFull.toLowerCase().includes(requiredBoundary.toLowerCase()), `llms-full.txt is missing boundary: ${requiredBoundary}`)
 }
+for (const file of [llms, llmsFull]) {
+  assert(file.includes(POT_ODDS_CATALOG_VERSION), 'Price Builder catalog version is missing from the machine-readable documentation')
+  assert(new RegExp(`\\b${POT_ODDS_QUESTION_CATALOG.length}[- ]questions?\\b`).test(file), 'Price Builder catalog size has drifted')
+}
+assert(aboutView.includes('POT_ODDS_CATALOG_VERSION') && aboutView.includes('POT_ODDS_QUESTION_CATALOG.length'), 'About does not use the current Price Builder catalog')
 for (const forbidden of ['/room/', '/api/', '/ws/']) {
   const publicUrl = `${SITE_ORIGIN}${forbidden}`
   assert(!llms.includes(publicUrl) && !llmsFull.includes(publicUrl), `private URL leaked into llms files: ${publicUrl}`)

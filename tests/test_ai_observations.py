@@ -52,6 +52,35 @@ async def test_failed_model_retries_and_pauses_without_an_action(monkeypatch):
     assert any(e.type == 'ai_unavailable' for e in session.adapter.event_log()[before:])
 
 
+@pytest.mark.asyncio
+async def test_ai_turn_deadline_cancels_pending_decision(monkeypatch):
+    session = GameSession('deadline', 'human_vs_ai', {'provider_name': 'openai'})
+    session._restart_turn_timer = lambda: None
+    session.add_player('hero', 'Hero')
+    session.add_player('ai_seat', 'AI')
+    session.adapter.start_hand()
+    assert session.submit_action('hero', 'CALL')
+    before = len(session.adapter.event_log())
+    canceled = []
+
+    async def slow_decision(*_args):
+        try:
+            await module.asyncio.Event().wait()
+        finally:
+            canceled.append(True)
+
+    decision = AsyncMock(side_effect=slow_decision)
+    monkeypatch.setattr(module._ai_engine, 'decide', decision)
+    monkeypatch.setattr(module, 'ai_turn_timeout', lambda: 0.05)
+    monkeypatch.setattr(module.asyncio, 'sleep', AsyncMock())
+
+    await session._ai_turn_routine()
+
+    assert decision.await_count == 1
+    assert canceled == [True]
+    assert [e.type for e in session.adapter.event_log()[before:]] == ['ai_unavailable']
+
+
 def test_ai_engine_fallback_rules():
     from online.poker_ai_engine import PokerAIEngine
     engine = PokerAIEngine()
@@ -263,6 +292,7 @@ async def test_ai_thoughts_revealed_after_each_finished_hand(monkeypatch):
     assert len(thoughts) == 1
     assert thoughts[0].payload["hand_number"] == 1
     assert thoughts[0].payload["revealed_at"] == "hand_finished"
+    assert thoughts[0].payload["confidence_reported"] is False
 
     session._on_hand_started(EngineEvent(seq=51, type="hand_started", payload={"hand_number": 2}))
     session._current_hand_ai_thoughts.append({
@@ -335,20 +365,23 @@ async def test_match_review_generated_for_either_winner(monkeypatch, winner_id):
 
 
 @pytest.mark.asyncio
-async def test_match_review_failure_retains_statistics(monkeypatch):
+@pytest.mark.parametrize('unreadable_response', [False, True])
+async def test_match_review_failure_retains_statistics(monkeypatch, unreadable_response):
     import asyncio
     session = GameSession('review-error', 'human_vs_ai', {'provider_name': 'test'})
     session.add_player('hero', 'Hero')
     session.add_player('ai_seat', 'AI')
     events = session.adapter.start_hand()
     session._on_hand_started(next(event for event in events if event.type == 'hand_started'))
-    monkeypatch.setattr(module._ai_engine, 'review_match', AsyncMock(side_effect=RuntimeError('failed')))
+    review = (AsyncMock(return_value='This response did not contain the requested review.')
+              if unreadable_response else AsyncMock(side_effect=RuntimeError('failed')))
+    monkeypatch.setattr(module._ai_engine, 'review_match', review)
     session._end_game()
     await asyncio.sleep(0)
     result = next(event.payload for event in session.adapter.event_log() if event.type == 'game_over')
     report = next(event.payload for event in session.adapter.event_log() if event.type == 'ai_match_review')
     assert result['player_statistics']['hands'] == 1
-    assert report['status'] == 'error'
+    assert report == {'status': 'error'}
 
 
 @pytest.mark.asyncio
