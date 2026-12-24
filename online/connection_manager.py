@@ -12,6 +12,7 @@ from online.schemas import EngineEvent
 logger = logging.getLogger(__name__)
 # Live (non-replay) messages beyond this backlog mean the client cannot keep up.
 MAX_OUTBOX_BACKLOG = 1000
+MAX_REPLAY_EVENTS = 400
 _STATE_SYNC_EVENT_TYPES = {
     "hand_started",
     "player_action_applied",
@@ -180,6 +181,9 @@ class ConnectionManager:
             session = room_manager.get_room(connection.room_id)
             if session and not getattr(session, "closed", False):
                 session.set_presence(connection.player_id, False)
+                # The remaining player's available actions and opponent status
+                # changed when this seat became absent.
+                self._enqueue_state_sync(connection.room_id)
 
     async def broadcast_state(self, room_id: str):
         self._enqueue_state_sync(room_id)
@@ -245,14 +249,18 @@ class ConnectionManager:
                     self._enqueue_state_sync(connection.room_id)
 
     def _enqueue_replay(self, connection: ConnectionState, session):
-        for event in session.adapter.event_log():
-            if event.seq > connection.last_event_seq:
-                connection.last_event_seq = event.seq
+        events = session.adapter.event_log()
+        if events:
+            connection.last_event_seq = max(
+                connection.last_event_seq,
+                max(event.seq for event in events),
+            )
+        for event in events[-MAX_REPLAY_EVENTS:]:
             if event.type == "ai_unavailable":
                 continue
             if not self._is_event_visible(event, connection.player_id):
                 continue
-            connection.outbox.put_nowait({"type": "engine_event", "event": asdict(event)})
+            self._offer(connection, {"type": "engine_event", "event": asdict(event)})
 
     def _build_state_sync(self, session, player_id: str) -> Optional[Dict[str, Any]]:
         if not self._valid_player_id(player_id) or getattr(session, "closed", False):

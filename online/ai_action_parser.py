@@ -1,12 +1,17 @@
 """
 ai_action_parser.py — Hardened multi-pass action parser for AI responses.
 
-Pass 1: JSON parse (supports structured JSON output with reasoning/confidence/tags).
-Pass 2: Explicit anchor search (matches 'Decision: <ACTION> [amount]' or 'Action: <ACTION>').
-Pass 3: Last line decision parse (matches single action on the final line, immune to CoT words).
+Pass 1: Explicit anchor search (matches 'Decision: <ACTION> [amount]' or 'Action: <ACTION>').
+Pass 2: Last line decision parse (matches single action on the final line, immune to CoT words).
+Pass 3: JSON parse (supports structured JSON output with reasoning/confidence/tags).
 Pass 4: Emergency safe-action fallback if all passes fail.
 
 Prevents reasoning sentences like "I won't ALL-IN, so I fold" from falsely triggering ALL-IN.
+When a model includes a JSON draft followed by a final explicit decision, the final
+decision wins. JSON inside the draft is masked during prose parsing so a key such
+as `"reason": "Decision: CALL"` cannot override the actual final line. If several
+valid decisions are present, the candidate ending latest in the response wins.
+Decision anchors that describe a rejected option are ignored.
 """
 
 import re
@@ -43,6 +48,12 @@ class ParseResult:
     fallback_reason: Optional[str] = None
 
 
+def _sanitize_reason(value: Any, limit: int = 220) -> str:
+    """Keep model-authored reasoning to one printable line for later prompts."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or ""))
+    return " ".join(text.split())[:limit]
+
+
 def parse_response(
     text: str,
     available_actions: List[Dict[str, Any]],
@@ -57,23 +68,20 @@ def parse_response(
 
     valid = {a["action"].upper() for a in available_actions}
 
-    # ── Pass 1: JSON parse ────────────────────────────────────────────────────
-    json_result = _try_json_parse(text, valid, available_actions)
-    if json_result:
-        logger.info("Parser: JSON parse succeeded → %s %s", json_result.action, json_result.amount)
-        return json_result
+    # Explicit prose decisions take precedence over structured drafts. This
+    # handles models that emit a JSON sketch and then correct themselves.
+    prose_text = _mask_action_json_objects(text)
 
-    # ── Pass 2: Explicit anchor search (e.g. 'Decision: CALL') ───────────────
-    anchor_result = _try_anchored_parse(text, valid, available_actions)
-    if anchor_result:
-        logger.info("Parser: anchor parse succeeded → %s %s", anchor_result.action, anchor_result.amount)
-        return anchor_result
-
-    # ── Pass 3: Last line decision parse (e.g. final line 'FOLD') ───────────
-    last_line_result = _try_last_line_parse(text, valid, available_actions)
-    if last_line_result:
-        logger.info("Parser: last line parse succeeded → %s %s", last_line_result.action, last_line_result.amount)
-        return last_line_result
+    candidates = [
+        _try_anchored_parse(prose_text, valid, available_actions),
+        _try_last_line_parse(prose_text, valid, available_actions),
+        _try_json_parse(text, valid, available_actions),
+    ]
+    valid_candidates = [candidate for candidate in candidates if candidate is not None]
+    if valid_candidates:
+        result, _ = max(valid_candidates, key=lambda candidate: candidate[1])
+        logger.info("Parser: %s parse succeeded → %s %s", result.parse_status, result.action, result.amount)
+        return result
 
     # ── Pass 4: Emergency safe fallback ──────────────────────────────────────
     safe = _safe_fallback(valid)
@@ -85,58 +93,88 @@ def parse_response(
     )
 
 
-# ── Pass 1: JSON ──────────────────────────────────────────────────────────────
+# ── Pass 3: JSON ──────────────────────────────────────────────────────────────
+
+def _mask_action_json_objects(text: str) -> str:
+    """Blank action-bearing JSON objects while preserving line structure."""
+    chars = list(text)
+    decoder = json.JSONDecoder()
+    search_from = 0
+
+    while search_from < len(text):
+        start = text.find("{", search_from)
+        if start == -1:
+            break
+        try:
+            candidate, end_offset = decoder.raw_decode(text[start:])
+        except (ValueError, RecursionError):
+            search_from = start + 1
+            continue
+
+        if isinstance(candidate, dict) and "action" in candidate:
+            end = start + end_offset
+            for index in range(start, end):
+                if chars[index] != "\n":
+                    chars[index] = " "
+            search_from = end
+        else:
+            search_from = start + 1
+
+    return "".join(chars)
+
 
 def _try_json_parse(
     text: str,
     valid: set,
     available_actions: List[Dict[str, Any]],
-) -> Optional[ParseResult]:
+) -> Optional[tuple[ParseResult, int]]:
     """Attempt to extract and parse a JSON object from the response."""
-    obj = None
+    result = None
+    result_end = -1
     decoder = json.JSONDecoder()
     pos = text.find('{')
     while pos != -1:
         try:
-            candidate, _ = decoder.raw_decode(text[pos:])
+            candidate, candidate_end = decoder.raw_decode(text[pos:])
         except ValueError:
             candidate = None
         if isinstance(candidate, dict) and "action" in candidate:
-            obj = candidate
-            break
+            raw_action = str(candidate.get("action", "")).upper().strip()
+            normalized = _normalize_action(raw_action)
+            if normalized and normalized in valid:
+                amount = _parse_amount(candidate.get("amount"), normalized, available_actions)
+                raw_confidence = candidate.get("confidence")
+                confidence_reported = (
+                    isinstance(raw_confidence, (int, float))
+                    and not isinstance(raw_confidence, bool)
+                )
+                try:
+                    confidence = float(raw_confidence if confidence_reported else 0.5)
+                except (ValueError, TypeError):
+                    confidence = 0.5
+                    confidence_reported = False
+                confidence = max(0.0, min(1.0, confidence))
+                reason = _sanitize_reason(candidate.get("reason"), limit=200)
+                raw_tags = candidate.get("strategy_tags")
+                tags = [
+                    str(tag)
+                    for tag in (raw_tags if isinstance(raw_tags, list) else [])
+                    if isinstance(tag, str)
+                ][:5]
+                result = ParseResult(
+                    action=normalized,
+                    amount=amount,
+                    confidence=confidence,
+                    confidence_reported=confidence_reported,
+                    reason=reason,
+                    strategy_tags=tags,
+                    parse_status="json_ok",
+                )
+                result_end = pos + candidate_end
         pos = text.find('{', pos + 1)
-    if obj is None:
+    if result is None:
         return None
-
-    raw_action = str(obj.get("action", "")).upper().strip()
-    normalized = _normalize_action(raw_action)
-    if not normalized or normalized not in valid:
-        return None
-
-    amount = _parse_amount(obj.get("amount"), normalized, available_actions)
-    raw_confidence = obj.get("confidence")
-    confidence_reported = (
-        isinstance(raw_confidence, (int, float))
-        and not isinstance(raw_confidence, bool)
-    )
-    try:
-        confidence = float(raw_confidence if confidence_reported else 0.5)
-    except (ValueError, TypeError):
-        confidence = 0.5
-        confidence_reported = False
-    confidence = max(0.0, min(1.0, confidence))
-    reason = str(obj.get("reason", ""))[:200]
-    tags = [str(t) for t in (obj.get("strategy_tags") if isinstance(obj.get("strategy_tags"), list) else []) if isinstance(t, str)][:5]
-
-    return ParseResult(
-        action=normalized,
-        amount=amount,
-        confidence=confidence,
-        confidence_reported=confidence_reported,
-        reason=reason,
-        strategy_tags=tags,
-        parse_status="json_ok",
-    )
+    return result, result_end
 
 
 def _extract_reason_and_tags(lines: List[str], decision_line_idx: int) -> tuple[str, List[str]]:
@@ -157,7 +195,7 @@ def _extract_reason_and_tags(lines: List[str], decision_line_idx: int) -> tuple[
             reason_parts.append(reason_match.group(1).strip())
         elif len(lines) <= 4 and not re.match(r'^(?:DECISION|ACTION|FINAL\s+ACTION|CHOICE|MY\s+MOVE)\b', cleaned, re.IGNORECASE):
             reason_parts.append(cleaned)
-    reason = " ".join(reason_parts).strip()[:220]
+    reason = _sanitize_reason(" ".join(reason_parts), limit=220)
     return reason, tags[:4]
 
 
@@ -167,7 +205,7 @@ def _try_anchored_parse(
     text: str,
     valid: set,
     available_actions: List[Dict[str, Any]],
-) -> Optional[ParseResult]:
+) -> Optional[tuple[ParseResult, int]]:
     """
     Search for lines with explicit decision markers, e.g.:
       'Decision: RAISE 30'
@@ -175,17 +213,22 @@ def _try_anchored_parse(
       'Final Decision: ALL_IN'
     Scans from bottom to top so that final conclusion takes precedence.
     """
-    lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
+    lines_with_offsets = _lines_with_offsets(text)
+    lines = [line for line, _ in lines_with_offsets]
     anchor_pattern = re.compile(
-        r'(?:DECISION|ACTION|FINAL\s+ACTION|CHOICE|MY\s+MOVE)\s*[:：\-]\s*[*`_]*'
+        r'(?:DECISION|ACTION|FINAL\s+ACTION|CHOICE|MY\s+MOVE)\s*[*`_]*\s*[:：\-]\s*[*`_]*'
         r'(ALL[-_ ]?IN|RAISE|BET|CALL|CHECK|FOLD)\b[*`_]*(?:\s+to)?(?:\s+[*`_]*\$?(\d+)[*`_]*)?',
         re.IGNORECASE
     )
 
     for rev_idx, line in enumerate(reversed(lines)):
         line_idx = len(lines) - 1 - rev_idx
-        m = anchor_pattern.search(line)
-        if m:
+        line_start = lines_with_offsets[line_idx][1]
+        for m in reversed(list(anchor_pattern.finditer(line))):
+            absolute_start = line_start + m.start()
+            absolute_end = line_start + m.end()
+            if _is_negated_decision(text, absolute_start, absolute_end):
+                continue
             raw_act = m.group(1).upper().replace("-", "_").replace(" ", "_")
             normalized = _normalize_action(raw_act)
             if normalized and normalized in valid:
@@ -196,12 +239,15 @@ def _try_anchored_parse(
                         amount = int(raw_amt)
                     amount = _validate_raise_bounds(amount, available_actions)
                 reason, tags = _extract_reason_and_tags(lines, line_idx)
-                return ParseResult(
-                    action=normalized,
-                    amount=amount,
-                    reason=reason,
-                    strategy_tags=tags,
-                    parse_status="anchored_ok",
+                return (
+                    ParseResult(
+                        action=normalized,
+                        amount=amount,
+                        reason=reason,
+                        strategy_tags=tags,
+                        parse_status="anchored_ok",
+                    ),
+                    absolute_end,
                 )
 
     return None
@@ -213,14 +259,15 @@ def _try_last_line_parse(
     text: str,
     valid: set,
     available_actions: List[Dict[str, Any]],
-) -> Optional[ParseResult]:
+) -> Optional[tuple[ParseResult, int]]:
     """
     Check if the last non-empty line contains a single decision action word, e.g.:
       'RAISE 50'
       'FOLD'
       '**CALL**'
     """
-    lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
+    lines_with_offsets = _lines_with_offsets(text)
+    lines = [line for line, _ in lines_with_offsets]
     if not lines:
         return None
 
@@ -228,6 +275,7 @@ def _try_last_line_parse(
     start_idx = max(0, len(lines) - 2)
     for idx in range(len(lines) - 1, start_idx - 1, -1):
         line = lines[idx]
+        line_start = lines_with_offsets[idx][1]
         # Strip common markdown formatting
         cleaned = re.sub(r'[*`_#>]', '', line).strip()
         # Match single action word, optionally followed by an amount
@@ -247,12 +295,15 @@ def _try_last_line_parse(
                         amount = int(raw_amt)
                     amount = _validate_raise_bounds(amount, available_actions)
                 reason, tags = _extract_reason_and_tags(lines, idx)
-                return ParseResult(
-                    action=normalized,
-                    amount=amount,
-                    reason=reason,
-                    strategy_tags=tags,
-                    parse_status="last_line_ok",
+                return (
+                    ParseResult(
+                        action=normalized,
+                        amount=amount,
+                        reason=reason,
+                        strategy_tags=tags,
+                        parse_status="last_line_ok",
+                    ),
+                    line_start + m.end(),
                 )
 
     return None
@@ -268,6 +319,53 @@ def _safe_fallback(valid: set) -> str:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _lines_with_offsets(text: str) -> List[tuple[str, int]]:
+    """Return non-empty stripped lines with their absolute start offsets."""
+    lines: List[tuple[str, int]] = []
+    offset = 0
+    for raw_line in text.splitlines(keepends=True):
+        stripped = raw_line.strip()
+        if stripped:
+            leading_whitespace = len(raw_line) - len(raw_line.lstrip())
+            lines.append((stripped, offset + leading_whitespace))
+        offset += len(raw_line)
+    return lines
+
+
+_PREFIX_NEGATION = re.compile(
+    r"\b(?:consider(?:ed|ing)?|reject(?:ed|ing)?|avoid(?:ed|ing)?|"
+    r"declin(?:e|ed|ing)|discard(?:ed|ing)?|dismiss(?:ed|ing)?|"
+    r"do\s+not|don't|did\s+not|didn't|will\s+not|won't|"
+    r"would\s+not|wouldn't|cannot|can't)\b",
+    re.IGNORECASE,
+)
+_SUFFIX_REJECTION = re.compile(
+    r"^(?:(?:but|and|then|however|yet)\s+)?(?:I\s+)?"
+    r"(?:reject(?:ed|ing)?|discard(?:ed|ing)?|declin(?:e|ed|ing)|"
+    r"dismiss(?:ed|ing)?|avoid(?:ed|ing)?|withdraw(?:n)?|"
+    r"backed\s+out|changed\s+my\s+mind|"
+    r"will\s+not|won't|would\s+not|wouldn't|"
+    r"do\s+not|don't|did\s+not|didn't|not)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_negated_decision(text: str, start: int, end: int) -> bool:
+    """Detect an anchor that describes a considered or rejected draft action."""
+    prefix = text[max(0, start - 160):start]
+    prefix_segments = re.split(
+        r"(?:[.!?;\n,]|\bbut\b|\bhowever\b|\byet\b)",
+        prefix,
+        flags=re.IGNORECASE,
+    )
+    if _PREFIX_NEGATION.search(prefix_segments[-1]):
+        return True
+
+    suffix = text[end:end + 120]
+    suffix = re.split(r"[.!?;\n]", suffix, maxsplit=1)[0].strip()
+    return bool(suffix and _SUFFIX_REJECTION.match(suffix))
+
 
 def _normalize_action(raw: str) -> Optional[str]:
     """Normalize action string to canonical form, or None if unrecognized."""

@@ -13,6 +13,8 @@ Rules:
 """
 
 import logging
+import json
+import re
 from typing import List, Optional
 from online.ai_schemas import DecisionMemoryEntry
 
@@ -71,17 +73,21 @@ class DecisionMemory:
 
     def format_for_prompt(self, n: int = 3) -> List[str]:
         """
-        Compact string representations of the last n decisions for prompt injection.
-        Format: "Hand #X [STAGE] → ACTION (outcome: won/lost/unknown) — reason"
+        Compact JSON representations of the last n decisions for prompt context.
+        Reasons are normalized to one line and encoded as data, not instructions.
         """
         recent = self.get_recent(n)
         lines = []
         for e in recent:
-            amt = f" {e.amount}" if e.amount else ""
-            delta = f", chips_delta={e.chips_delta:+d}" if e.chips_delta is not None else ""
-            line = (
-                f"Hand #{e.hand_number} [{e.stage}] → {e.action}{amt} "
-                f"(outcome: {e.outcome}{delta}) — {e.reason or 'no reason'}"
-            )
-            lines.append(line)
+            reason = re.sub(r"[\x00-\x1f\x7f]+", " ", str(e.reason or "no reason"))
+            record = {
+                "hand": e.hand_number,
+                "stage": e.stage,
+                "action": e.action,
+                "amount": e.amount,
+                "outcome": e.outcome,
+                "chips_delta": e.chips_delta,
+                "reason": " ".join(reason.split())[:220],
+            }
+            lines.append(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
         return lines

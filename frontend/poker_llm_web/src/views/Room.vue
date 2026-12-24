@@ -2,11 +2,12 @@
   <div class="room-shell" :class="{ 'sizing-open': sizingOpen }">
     <RoomTopBar
       :history-open="historyOpen"
+      :inert="historyOpen ? '' : undefined"
       @leave="requestLeaveRoom"
       @open-handbook="historyPanel?.toggle()"
     />
 
-    <div v-if="showByokRefreshNotice" class="room-banner room-banner-info" role="status">
+    <div v-if="showByokRefreshNotice" class="room-banner room-banner-info" role="status" :inert="historyOpen ? '' : undefined">
       <span>{{ refreshNoticeText }}</span>
       <button
         type="button"
@@ -17,19 +18,19 @@
         {{ isZh ? '知道了' : 'Got it' }}
       </button>
     </div>
-    <div v-if="showErrorBanner" class="room-banner room-banner-error" role="alert">
+    <div v-if="showErrorBanner" class="room-banner room-banner-error" role="alert" :inert="historyOpen ? '' : undefined">
       <span>{{ errorBannerText }}</span>
       <button type="button" class="banner-dismiss" @click="onlineStore.clearError()">{{ isZh ? '关闭' : 'Dismiss' }}</button>
     </div>
 
     <div class="main-viewport">
       <!-- ── Core Table Area ── -->
-      <div class="table-container">
+      <div class="table-container" :inert="historyOpen ? '' : undefined">
         <TableStage :perceptualState="perceptualState" />
       </div>
 
       <!-- ── Action Area (Bottom) ── -->
-      <div class="action-panel-zone">
+      <div class="action-panel-zone" :inert="historyOpen ? '' : undefined">
         <HandResultCenter v-if="onlineStore.latestHandResult" :result="onlineStore.latestHandResult" @open-ai-review="historyPanel?.openInsights()" />
         <ActionPanel
           v-else-if="onlineStore.publicState?.game_status === 'in_hand'"
@@ -49,6 +50,15 @@
           {{ betweenHandsCopy }}
         </div>
       </div>
+
+      <button
+        v-if="historyOpen"
+        type="button"
+        class="side-panel-backdrop"
+        tabindex="-1"
+        :aria-label="isZh ? '关闭牌局记录' : 'Close hand history'"
+        @click="historyPanel?.close()"
+      ></button>
 
       <!-- ── Side Panels (Drawer) ── -->
       <SidePanel ref="historyPanel"
@@ -182,6 +192,9 @@ function syncRoomSession(targetRoomId) {
 
   // If user has no valid session or token is for a different room, redirect to join flow
   if (!onlineStore.playerToken || onlineStore.roomId !== targetRoomId) {
+    // This is a recovery redirect, not a user-initiated departure. Suppress the
+    // in-room confirmation so an invalid direct link cannot trap the router.
+    allowNextRouteLeave = true
     router.replace({ name: 'Home', query: { room: targetRoomId } })
     return
   }
@@ -372,6 +385,15 @@ function cleanupRoomState() {
   overflow-y:auto;
   overflow-x:hidden;
   overflow-anchor:none;
+}
+.side-panel-backdrop {
+  position:absolute;
+  inset:0;
+  z-index:90;
+  border:0;
+  background:rgba(3, 7, 10, 0.48);
+  cursor:default;
+  backdrop-filter:blur(2px);
 }
 .table-container { min-height:240px; display:flex; flex-direction:column; }
 .action-panel-zone {

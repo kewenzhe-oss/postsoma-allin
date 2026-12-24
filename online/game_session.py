@@ -38,6 +38,9 @@ from online.poker_ai_engine import PokerAIEngine, ai_turn_timeout
 logger = logging.getLogger(__name__)
 
 AI_SEAT_ID = "ai_seat"
+REVIEW_KEY_RETENTION_SECONDS = 60.0
+REVIEW_RETRY_COOLDOWN_SECONDS = 10.0
+REVIEW_RETRY_LIMIT = 4
 _ai_engine = PokerAIEngine()  # stateless singleton
 
 
@@ -73,6 +76,9 @@ class GameSession:
         self.ai_min_turn_delay_seconds = 1.0
         self._review_attempts = 0
         self._last_review_attempt_at: Optional[float] = None
+        self._review_status = "unavailable"
+        self._review_generation = 0
+        self._review_key_scrub_handle: Optional[asyncio.TimerHandle] = None
         self.tokens: Dict[str, str] = {}  # token -> player_id
         self._disconnect_tasks: Dict[str, asyncio.Task] = {}
         self._turn_timer_player_id: Optional[str] = None
@@ -128,7 +134,7 @@ class GameSession:
             return
         if not self._players_ready_for_start():
             return
-        if self.adapter.can_start_hand() and not self.adapter.event_log():
+        if self.adapter.can_start_hand() and not self.adapter.has_started_hand:
             self._reset_turn_timer_tracking()
             events = self.adapter.start_hand()
             self._dispatch_events(events)
@@ -372,9 +378,9 @@ class GameSession:
         public_state = self.adapter.get_public_state()
         if public_state.can_start_next_hand:
             self._schedule_delayed_start()
-        elif not self.adapter.event_log():
+        elif not self.adapter.has_started_hand:
             self.check_start()
-            if not self.adapter.event_log():
+            if not self.adapter.has_started_hand:
                 self._restart_turn_timer()
         else:
             self._restart_turn_timer()
@@ -476,9 +482,9 @@ class GameSession:
         before acquiring the lock.  This prevents two concurrent routines from each
         submitting an action for the same turn.
         """
-        queued_version = (self._current_hand_number, self.adapter.table.stage, len(self.adapter.event_log()))
+        queued_version = (self._current_hand_number, self.adapter.table.stage, self.adapter.event_sequence)
         async with self._ai_lock:
-            if (self._current_hand_number, self.adapter.table.stage, len(self.adapter.event_log())) != queued_version:
+            if (self._current_hand_number, self.adapter.table.stage, self.adapter.event_sequence) != queued_version:
                 return
             # Re-check whether it is still the AI's turn after acquiring the lock.
             # The prior routine may have already submitted an action that advanced the turn.
@@ -494,7 +500,7 @@ class GameSession:
                 # start the expensive LLM call.
                 await asyncio.sleep(0)
 
-                version = (request.hand_number, request.stage, len(self.adapter.event_log()))
+                version = (request.hand_number, request.stage, self.adapter.event_sequence)
                 loop = asyncio.get_running_loop()
                 turn_started = loop.time()
                 deadline = turn_started + ai_turn_timeout()
@@ -513,7 +519,7 @@ class GameSession:
                     if shortfall > 0:
                         await asyncio.sleep(shortfall)
                     current = self.adapter.get_public_state()
-                    if (self._current_hand_number, current.stage, len(self.adapter.event_log())) != version or self.adapter.current_turn_player_id() != AI_SEAT_ID:
+                    if (self._current_hand_number, current.stage, self.adapter.event_sequence) != version or self.adapter.current_turn_player_id() != AI_SEAT_ID:
                         return
                     if decision.parse_status == "emergency_fallback":
                         continue
@@ -652,6 +658,7 @@ class GameSession:
 
         stats = self._opponent_model.match_statistics() if self._opponent_model else None
         review_enabled = bool(stats and self.mode == 'human_vs_ai' and self.ai_config)
+        self._review_status = 'pending' if review_enabled else 'unavailable'
         game_over_ev = self.adapter._add_event("game_over", {
             "winner": winner_payload,
             "final_stacks": final_stacks,
@@ -670,20 +677,42 @@ class GameSession:
                     self._generate_match_review(stats, winner_payload, final_stacks)
                 )
             except RuntimeError:
+                self._review_status = 'error'
+                self.ai_config = None
                 self._dispatch_events([self.adapter._add_event('ai_match_review', {'status': 'error'})])
 
     def retry_match_review(self):
         if self.closed or not self.adapter._game_over or not self._last_match_review_args:
             return
+        if self._review_status != 'error':
+            return
         if self._review_task and not self._review_task.done():
             return
-        now = time.monotonic()
-        if self._review_attempts >= 4:
+        if not self.ai_config:
+            self._emit_review_retry_error('REVIEW_RETRY_EXPIRED')
             return
-        if self._last_review_attempt_at is not None and now - self._last_review_attempt_at < 10.0:
+        now = time.monotonic()
+        if self._review_attempts >= REVIEW_RETRY_LIMIT:
+            self._emit_review_retry_error('REVIEW_RETRY_LIMIT')
+            return
+        if (
+            self._last_review_attempt_at is not None
+            and now - self._last_review_attempt_at < REVIEW_RETRY_COOLDOWN_SECONDS
+        ):
+            retry_after = max(
+                1,
+                int(
+                    REVIEW_RETRY_COOLDOWN_SECONDS
+                    - (now - self._last_review_attempt_at)
+                    + 0.999
+                ),
+            )
+            self._emit_review_retry_error('REVIEW_RETRY_COOLDOWN', retry_after)
             return
         self._review_attempts += 1
         self._last_review_attempt_at = now
+        self._review_status = 'pending'
+        self._cancel_review_key_scrub()
         self._notify_activity()
         stats, winner_payload, final_stacks = self._last_match_review_args
         try:
@@ -691,7 +720,19 @@ class GameSession:
                 self._generate_match_review(stats, winner_payload, final_stacks)
             )
         except RuntimeError:
+            self._review_status = 'error'
+            self.ai_config = None
             self._dispatch_events([self.adapter._add_event('ai_match_review', {'status': 'error'})])
+
+    def _emit_review_retry_error(
+        self,
+        error_code: str,
+        retry_after_seconds: Optional[int] = None,
+    ):
+        payload = {'status': 'error', 'error_code': error_code}
+        if retry_after_seconds is not None:
+            payload['retry_after_seconds'] = retry_after_seconds
+        self._dispatch_events([self.adapter._add_event('ai_match_review', payload)])
 
     def _build_review_observations(
         self,
@@ -836,9 +877,13 @@ class GameSession:
         winner_payload: Optional[Dict[str, Any]] = None,
         final_stacks: Optional[List[Dict[str, Any]]] = None,
     ):
+        self._review_generation += 1
+        generation = self._review_generation
         observations = self._build_review_observations(stats, winner_payload, final_stacks)
         try:
             raw = await _ai_engine.review_match(observations, self.ai_config)
+            if generation != self._review_generation or self.closed:
+                return
             review = self._extract_json_object(raw)
             if not isinstance(review, dict):
                 raise ValueError('Invalid match review')
@@ -854,11 +899,38 @@ class GameSession:
                 raise ValueError('Invalid match review')
             payload = {'status': 'ready', 'zh': zh_section, 'en': en_section}
             # The key is no longer needed once the review exists.
+            self._review_status = 'ready'
             self.ai_config = None
+            self._cancel_review_key_scrub()
         except Exception as error:
+            if generation != self._review_generation or self.closed:
+                return
             logger.warning('AI match review failed (%s)', type(error).__name__)
             payload = {'status': 'error'}
+            self._review_status = 'error'
+            self._schedule_review_key_scrub()
         self._dispatch_events([self.adapter._add_event('ai_match_review', payload)])
+
+    def _schedule_review_key_scrub(self):
+        """Keep a failed key only briefly so an explicit retry remains possible."""
+        self._cancel_review_key_scrub()
+        try:
+            self._review_key_scrub_handle = asyncio.get_running_loop().call_later(
+                REVIEW_KEY_RETENTION_SECONDS, self._scrub_failed_review_key
+            )
+        except RuntimeError:
+            self.ai_config = None
+
+    def _scrub_failed_review_key(self):
+        if self._review_status == 'error':
+            self.ai_config = None
+        self._review_key_scrub_handle = None
+
+    def _cancel_review_key_scrub(self):
+        handle = self._review_key_scrub_handle
+        self._review_key_scrub_handle = None
+        if handle:
+            handle.cancel()
 
     # ── Next hand ─────────────────────────────────────────────────────────────
 
@@ -979,6 +1051,7 @@ class GameSession:
             return
         self.closed = True
         self.closed_reason = reason
+        self._cancel_review_key_scrub()
 
         try:
             current_task = asyncio.current_task()
@@ -1000,6 +1073,7 @@ class GameSession:
         self._delayed_start_task = None
         self._review_task = None
         self._runout_task = None
+        self._review_key_scrub_handle = None
         self._disconnect_tasks.clear()
         self._turn_timer_player_id = None
         self._turn_timer_started_at = None

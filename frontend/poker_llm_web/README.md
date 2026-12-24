@@ -3,7 +3,7 @@
 Vue 3 / Vite frontend for the POSTSOMA · ALLIN poker decision-thinking tool.
 
 - Product: <https://www.205033.xyz/>
-- Repository: <https://github.com/postsoma-2050/Poker>
+- Repository: <https://github.com/kewenzhe-oss/postsoma-allin>
 - Full project guide: [English](../../README_EN.md) · [中文](../../README.md)
 
 ## Responsibilities
@@ -21,7 +21,7 @@ The frontend does not turn AI output, a friend result, or a single runout into v
 
 ## Setup
 
-Requirements: Node.js 18+ and npm.
+Requirements: Node.js 22+ and npm.
 
 ```bash
 npm install
@@ -35,6 +35,8 @@ Training/reference tools work without a backend. For friend rooms or BYOK AI, ru
 ```env
 VITE_API_URL=http://localhost:8000
 ```
+
+Production builds fail when `VITE_API_URL` is missing or unsafe. Set it to the backend's public HTTPS origin in the deployment environment.
 
 ## Commands
 

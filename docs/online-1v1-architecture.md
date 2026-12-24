@@ -83,13 +83,17 @@
     *   攤牌前對手的 `revealed_hole_cards` 必須為 `null`（`None`），私牌事件 `private_hole_cards` 僅推播給對應玩家。只有到了 Showdown 階段才可揭露真實手牌。
 *   **Single-Worker State & Abuse Controls**:
     *   房間與連線保存在單一 FastAPI 進程記憶體 (`room_manager`, `connection_manager`)，部署必須使用 `--workers 1`。
-    *   啟動時須設定明確的 `ALLOWED_ORIGINS`（CORS 設定 `allow_credentials=False`，並於 WebSocket 握手驗證 `Origin`），可透過 `MAX_ROOMS`、`RATE_LIMIT_ENABLED`、`MAX_CONCURRENT_AI_REQUESTS` 限制資源消耗；前端透過 `vercel.json` 套用基礎 CSP 與安全標頭。
+    *   `WEB_CONCURRENCY` 不是 `1` 時啟動會直接失敗，避免房間被分散到不同進程。
+    *   啟動時須設定明確的 `ALLOWED_ORIGINS`（CORS 設定 `allow_credentials=False`，並於 WebSocket 握手驗證 `Origin`），可透過 `MAX_ROOMS`、`RATE_LIMIT_ENABLED`、`MAX_CONCURRENT_AI_REQUESTS` 限制資源消耗；只有可信反向代理已覆寫來源標頭時才設定 `TRUST_PROXY_HEADERS=1`。前端透過 `vercel.json` 套用基礎 CSP 與安全標頭。
+    *   房間事件歷史最多保留 3,000 條，重連只重播最近 400 條可見事件，再以 `state_sync` 還原權威狀態。即時佇列、客戶端事件記錄與已封存手牌也都有上限。
 *   **BYOK API Key 安全**:
     *   API Key 絕對不落盤 (No DB save)，只在 FastAPI 記憶體中的 Room Object 存活。房間銷毀即釋放。
+    *   對局回顧成功後立即清除 Key；回顧失敗時只保留最多 60 秒供一次明確重試，逾時即清除。
     *   絕對不寫入任何 Application Log (`logger.info` 禁止印出 api_key)。
     *   絕對不可透過 WebSocket Broadcast 到前端 (即使是擁有該 key 的房主)。
 *   **Base URL Validation**:
-    *   連線測試、AI 決策與回顧共用 HTTPS 端點政策。部署方可用 `BYOK_ALLOWED_HOSTS` 核准可信的完整主機名稱，並在網路層限制出站。代理設定和重導向不參與 provider 請求。
+    *   連線測試、AI 決策與回顧共用 HTTPS 端點政策。`api.gptsapi.net` 與 `api.mistral.ai` 預設核准；部署方可用 `BYOK_ALLOWED_HOSTS` 追加可信的完整主機名稱，並在網路層限制出站。代理設定和重導向不參與 provider 請求。
+    *   建立 AI 房間前即檢查自訂主機的 DNS 解析結果，所有位址必須是公開全域 IP；連線測試也會驗證 HTTP `200` 回應包絡與非空 assistant 文字。Reasoning 模型使用供應商支援的 token 欄位與 temperature 組合。
     *   瀏覽器在使用期間以記憶體保存金鑰。部署時應在反向代理和託管平台的存取日誌中移除 WebSocket 查詢參數。
 *   **網站遙測**：
     *   應用以清理後的頁面類別和來源網址發送頁面瀏覽事件。部署方應在 GA4 管理介面關閉重複的自動頁面瀏覽追蹤，並透過 `VITE_GA_LINKER_DOMAINS` 指定獲准跨網域歸因的站點。

@@ -54,6 +54,9 @@
               <el-input
                 v-model="aiKey"
                 type="password"
+                name="byok-api-key"
+                autocomplete="off"
+                spellcheck="false"
                 :placeholder="apiKeyPlaceholder"
                 :aria-label="apiKeyLabel"
                 show-password
@@ -236,7 +239,7 @@ const copy = computed(() => isZh.value
       connectionDetails: '连接详情',
       required: '（必填）',
       optional: '（可选）',
-      customEndpointHint: 'BYOK 请求由站方服务器代发。为避免服务器被用来存取内网或任意第三方服务，只允许站方核准的 HTTPS 主机（标准 443 端口，不含账号信息或 URL 片段）。',
+      customEndpointHint: 'BYOK 请求由站方服务器代发。只允许站方核准的 HTTPS 主机（标准 443 端口，不含账号信息或 URL 片段）；api.gptsapi.net 与 api.mistral.ai 已预核准。',
       officialApiHint: '留空则使用官方 API；代理地址同样受站方 HTTPS 主机白名单保护。',
       endpointChangeHint: '更改 Provider 或端点会清空已填写的 API Key 与验证结果。',
       keyNotStoredHint: '为安全起见，API Key 只保留在当前页面内存中，不会写入浏览器存储；刷新后需重新填写。',
@@ -264,7 +267,7 @@ const copy = computed(() => isZh.value
       connectionDetails: 'Connection details',
       required: '(Required)',
       optional: '(Optional)',
-      customEndpointHint: 'The site server sends BYOK requests. To keep it from reaching private networks or arbitrary third-party services, only site-approved HTTPS hosts are accepted on the standard port, with no credentials or fragments.',
+      customEndpointHint: 'The site server sends BYOK requests. Only site-approved HTTPS hosts are accepted on the standard port, with no credentials or fragments. api.gptsapi.net and api.mistral.ai are pre-approved.',
       officialApiHint: 'Leave blank to use the official API. Proxy URLs are also protected by the site HTTPS host allowlist.',
       endpointChangeHint: 'Changing the provider or endpoint clears the entered API key and verification result.',
       keyNotStoredHint: 'For security, your API key stays in page memory only and is never written to browser storage. Re-enter it after a refresh.',

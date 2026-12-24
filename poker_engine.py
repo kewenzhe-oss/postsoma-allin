@@ -966,6 +966,7 @@ class PokerTable:
                     break
         if not self.record_game_log:
             self.action_history.clear()  # online rooms only need the current hand
+            self.game_result_log.clear()  # callers have already consumed the finished hand
         self.hand_number += 1
 
         # 重置牌桌状态

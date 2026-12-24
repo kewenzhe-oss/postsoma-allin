@@ -23,8 +23,7 @@ export function useAIInteraction(onlineStore) {
 
   watch(() => [onlineStore.isMyTurn, onlineStore.publicState,
     onlineStore.isGameOver, onlineStore.latestHandResult,
-    onlineStore.connectionStatus, onlineStore.absentPlayers,
-    onlineStore.rawEventLog.length], () => {
+    onlineStore.connectionStatus, onlineStore.absentPlayers], () => {
     const next = resolveState()
     if (onlineStore.connectionStatus !== 'connected') clearActionReveal()
     if (next !== 'player_turn' || turnSignature() !== pendingSignature) pendingSignature = null
@@ -63,11 +62,21 @@ export function useAIInteraction(onlineStore) {
   }
 
   // Keep the latest action for display, never let an animation override whose turn it is.
-  watch(() => onlineStore.rawEventLog.length, (length, previous = 0) => {
-    const events = onlineStore.rawEventLog.slice(length < previous ? 0 : previous)
-    for (const event of events) {
+  let lastProcessedEventSeq = 0
+  watch(() => onlineStore.rawEventLog.at(-1)?.seq ?? null, (latestSeq) => {
+    if (onlineStore.rawEventLog.length === 0) {
+      lastProcessedEventSeq = 0
+      return
+    }
+    if (latestSeq !== null && latestSeq < lastProcessedEventSeq) {
+      lastProcessedEventSeq = 0
+    }
+    for (const event of onlineStore.rawEventLog) {
+      const seq = event.seq
+      if (typeof seq === 'number' && seq <= lastProcessedEventSeq) continue
       if (event.type === 'hand_started') {
         clearActionReveal()
+        if (typeof seq === 'number') lastProcessedEventSeq = seq
         continue
       }
       const actorId = event.payload?.player_id
@@ -81,6 +90,7 @@ export function useAIInteraction(onlineStore) {
           reasoning: null
         }
       }
+      if (typeof seq === 'number') lastProcessedEventSeq = seq
     }
   })
 

@@ -4,7 +4,7 @@
 
 POSTSOMA · ALLIN 是一个开源的扑克决策思考工具。它通过 **Hand → Context → Range → Price → Risk** 五问流程，帮助用户在行动前分清已知信息、题设假设与仍然存在的不确定性。
 
-[在线体验](https://www.205033.xyz/) · [English](README_EN.md) · [方法与证据边界](https://www.205033.xyz/about/) · [源码仓库](https://github.com/postsoma-2050/Poker)
+[在线体验](https://www.205033.xyz/) · [English](README_EN.md) · [方法与证据边界](https://www.205033.xyz/about/) · [源码仓库](https://github.com/kewenzhe-oss/postsoma-allin)
 
 ## 产品定位
 
@@ -91,7 +91,7 @@ FastAPI
 ## 项目结构
 
 ```text
-Poker/
+postsoma-allin/
 ├── frontend/poker_llm_web/       # Vue 3 前端、训练工具、SEO/GEO 资产
 ├── online/                       # FastAPI 房间、WebSocket、AI provider 与牌桌 session
 ├── tests/                        # 在线引擎和 API 回归测试
@@ -100,8 +100,10 @@ Poker/
 ├── poker_engine.py               # 在线对局与旧 CLI 共用的扑克引擎
 ├── engine_info.py                # 基础牌面/花色/阶段数据定义
 ├── game_info.py                  # 牌局状态数据结构
-├── requirements.txt              # 在线后端 Python 运行依赖
-├── requirements-dev.txt          # Python 测试依赖
+├── requirements.txt              # Python 运行依赖的可升级范围
+├── requirements.lock             # 可重现的运行依赖
+├── requirements-dev.txt          # Python 测试依赖范围
+├── requirements-dev.lock         # CI 使用的完整测试锁档
 └── LICENSE                       # MIT License
 ```
 
@@ -109,15 +111,15 @@ Poker/
 
 ### 环境要求
 
-- Node.js 18+
+- Node.js 22+
 - npm
 - Python 3.10+
 
 ### 1. 克隆项目
 
 ```bash
-git clone https://github.com/postsoma-2050/Poker.git
-cd Poker
+git clone https://github.com/kewenzhe-oss/postsoma-allin.git
+cd postsoma-allin
 ```
 
 ### 2. 启动前端
@@ -139,8 +141,8 @@ npm run dev
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install -r requirements.txt
-ALLOWED_ORIGINS=http://localhost:5173 uvicorn online.app:app --reload --port 8000
+python3 -m pip install -r requirements.lock
+ALLOWED_ORIGINS=http://localhost:5173 uvicorn online.app:app --reload --port 8000 --ws-max-size 8192
 ```
 
 Windows PowerShell 激活虚拟环境并启动：
@@ -148,7 +150,7 @@ Windows PowerShell 激活虚拟环境并启动：
 ```powershell
 .venv\Scripts\Activate.ps1
 $env:ALLOWED_ORIGINS="http://localhost:5173"
-uvicorn online.app:app --reload --port 8000
+uvicorn online.app:app --reload --port 8000 --ws-max-size 8192
 ```
 
 > 房间与连接保存在 FastAPI 进程内存中，生产环境必须以单 worker 运行（`--workers 1`）。完整环境变量见 [.env.example](.env.example)。
@@ -158,6 +160,8 @@ uvicorn online.app:app --reload --port 8000
 ```env
 VITE_API_URL=http://localhost:8000
 ```
+
+`npm run build` 会验证 `VITE_API_URL`。生产构建必须提供公开 HTTPS 地址，且不可包含账号、查询参数或片段。
 
 健康检查：`http://localhost:8000/health`。
 
@@ -189,7 +193,7 @@ VITE_API_URL=http://localhost:8000
 ## Python 测试
 
 ```bash
-python3 -m pip install -r requirements.txt -r requirements-dev.txt
+python3 -m pip install -r requirements-dev.lock
 python3 -m pytest
 ```
 
@@ -197,7 +201,7 @@ python3 -m pytest
 
 - 训练答案、语言偏好和复习记录保存在浏览器 localStorage / sessionStorage；当前没有学习账户数据库。
 - BYOK API Key 在使用期间保存在浏览器内存中。连接测试与 AI 对局会把凭证传给 POSTSOMA 后端和所选 provider。浏览器存储可保留不含密钥的 provider 设置。
-- 默认支持内建 HTTPS 站点。部署方可通过逗号分隔的 `BYOK_ALLOWED_HOSTS` 核准可信自定义端点，并在网络层限制服务出站。
+- 默认支持内建 HTTPS 站点，以及 `api.gptsapi.net`、`api.mistral.ai` 两个已核准的 BYOK 兼容主机。部署方可通过逗号分隔的 `BYOK_ALLOWED_HOSTS` 追加可信自定义端点，并在网络层限制服务出站。
 - GA4 和 Umami 接收页面类别与清理后的来源网址。应用发出的页面浏览事件会移除邀请识别码、查询参数和片段。
 - 房间 token 与实时状态属于运行数据，不写入 sitemap、JSON-LD 或 `llms.txt`。
 - 当前房间状态保存在服务器内存中，不承诺跨重启恢复。
@@ -225,7 +229,7 @@ python3 -m pytest
 
 ## 贡献
 
-欢迎通过 [Issues](https://github.com/postsoma-2050/Poker/issues) 报告可复现问题，或提交范围清楚的 Pull Request。涉及范围、赔率或策略数据时，请同时说明来源、版本、场景假设、许可证与验证方式；未经核验的数据不能作为训练真值。
+欢迎通过 [Issues](https://github.com/kewenzhe-oss/postsoma-allin/issues) 报告可复现问题，或提交范围清楚的 Pull Request。涉及范围、赔率或策略数据时，请同时说明来源、版本、场景假设、许可证与验证方式；未经核验的数据不能作为训练真值。
 
 ## License
 

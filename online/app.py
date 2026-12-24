@@ -1,6 +1,7 @@
 import os
 import logging
 import re
+import sys
 from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI
@@ -9,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from online.ai_providers import init_provider_client, close_provider_client
 from online.room_manager import room_manager
-from online.routes import router
+from online.routes import MAX_WS_MESSAGE_BYTES, router
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -31,18 +32,43 @@ class RoomAccessLogFilter(logging.Filter):
 room_access_log_filter = RoomAccessLogFilter()
 
 
+def _configured_worker_count():
+    """Return the effective Uvicorn/Gunicorn worker count, rejecting non-integers."""
+    configured = []
+    if "WEB_CONCURRENCY" in os.environ:
+        configured.append(("WEB_CONCURRENCY", os.getenv("WEB_CONCURRENCY") or "1"))
+
+    argv = sys.argv
+    for index, argument in enumerate(argv):
+        if argument == "--workers":
+            value = argv[index + 1] if index + 1 < len(argv) else ""
+            configured.append(("--workers", value))
+        elif argument.startswith("--workers="):
+            configured.append(("--workers", argument.split("=", 1)[1]))
+
+    worker_counts = []
+    for source, raw_value in configured:
+        try:
+            worker_counts.append((source, int(raw_value)))
+        except ValueError as exc:
+            raise RuntimeError(f"{source} must be an integer.") from exc
+    return worker_counts
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     for name in ("uvicorn.access", "uvicorn.error", "gunicorn.access", "gunicorn.error"):
         logging.getLogger(name).addFilter(room_access_log_filter)
-    try:
-        workers = int(os.getenv("WEB_CONCURRENCY", "1") or "1")
-    except ValueError:
-        workers = 1
-    if workers > 1:
-        logger.error(
-            "WEB_CONCURRENCY=%s: rooms and connections live in process memory, so the "
-            "online API must run with a single worker (--workers 1).", workers,
+    invalid_workers = [
+        (source, workers)
+        for source, workers in _configured_worker_count()
+        if workers != 1
+    ]
+    if invalid_workers:
+        source, workers = invalid_workers[0]
+        raise RuntimeError(
+            f"{source}={workers}: rooms and connections live in process memory; "
+            "the online API must run with exactly one worker."
         )
     init_provider_client()
     try:
@@ -96,4 +122,10 @@ def health_check():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("online.app:app", host="0.0.0.0", port=8000, reload=os.getenv("UVICORN_RELOAD", "0") == "1")
+    uvicorn.run(
+        "online.app:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=os.getenv("UVICORN_RELOAD", "0") == "1",
+        ws_max_size=MAX_WS_MESSAGE_BYTES,
+    )

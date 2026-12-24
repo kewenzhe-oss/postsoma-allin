@@ -4260,14 +4260,26 @@ const coachExplanation = computed(() => {
 
 @media (max-width: 480px) {
   .gto-matrix-container {
-    padding: 0.2rem;
+    aspect-ratio: auto;
+    max-width: 100%;
+    padding: 0.35rem;
     border-radius: var(--radius-md);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
   }
   .gto-hand-matrix {
     gap: 1px;
+    width: max-content;
+    height: auto;
+    grid-template-columns: repeat(13, 44px);
+    grid-template-rows: repeat(13, 44px);
   }
   .gto-matrix-cell {
-    font-size: 0.45rem;
+    width: 44px;
+    height: 44px;
+    font-size: 0.65rem;
+    touch-action: manipulation;
   }
 }
 

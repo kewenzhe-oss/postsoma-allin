@@ -22,6 +22,10 @@ _ACTION_STRING_MAP: Dict[str, str] = {
     "all-in":  "all-in",
 }
 
+# Keep recent room/replay state bounded. The authoritative public/private state
+# is sent separately, so old events are not required to restore a connection.
+MAX_EVENT_HISTORY = 3000
+
 
 class OnlinePokerEngineAdapter:
     def __init__(
@@ -46,6 +50,9 @@ class OnlinePokerEngineAdapter:
     def _add_event(self, event_type: str, payload: Dict[str, Any]) -> EngineEvent:
         event = EngineEvent(seq=self._next_seq(), type=event_type, payload=payload)
         self._events.append(event)
+        overflow = len(self._events) - MAX_EVENT_HISTORY
+        if overflow > 0:
+            del self._events[:overflow]
         return event
 
     def add_player(self, player_id: str, display_name: str) -> None:
@@ -87,8 +94,20 @@ class OnlinePokerEngineAdapter:
             "hand_number": self.table.hand_number,
             "dealer_position": self.table.dealer_position,
             "dealer_player_id": dealer_player.name,
+            "dealer_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == dealer_player.name),
+                dealer_player.name,
+            ),
             "small_blind_player_id": sb_player.name,
+            "small_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == sb_player.name),
+                sb_player.name,
+            ),
             "big_blind_player_id": bb_player.name,
+            "big_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == bb_player.name),
+                bb_player.name,
+            ),
         }))
         
         events.append(self._add_event("blinds_posted", {
@@ -96,8 +115,20 @@ class OnlinePokerEngineAdapter:
             "big_blind": bb_player.bet_in_round,
             "dealer_position": self.table.dealer_position,
             "dealer_player_id": dealer_player.name,
+            "dealer_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == dealer_player.name),
+                dealer_player.name,
+            ),
             "small_blind_player_id": sb_player.name,
+            "small_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == sb_player.name),
+                sb_player.name,
+            ),
             "big_blind_player_id": bb_player.name,
+            "big_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == bb_player.name),
+                bb_player.name,
+            ),
             "pot": self.table.pot
         }))
         
@@ -587,3 +618,12 @@ class OnlinePokerEngineAdapter:
 
     def event_log(self) -> List[EngineEvent]:
         return self._events.copy()
+
+    @property
+    def event_sequence(self) -> int:
+        """Monotonic cursor for stale async work; unlike len(log), it never plateaus."""
+        return self._seq
+
+    @property
+    def has_started_hand(self) -> bool:
+        return self.table.hand_number > 0

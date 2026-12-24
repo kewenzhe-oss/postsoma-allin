@@ -125,6 +125,22 @@ def test_raise_to_history_keeps_legacy_amount_and_optional_target():
     assert legacy_action.raise_to is None
 
 
+def test_online_mode_releases_previous_hand_result_history():
+    t = PokerTable(record_game_log=False)
+    a, b = Player('a', 1000), Player('b', 1000)
+    t.add_player(a)
+    t.add_player(b)
+
+    t.start_new_hand()
+    first_hand = t.hand_number
+    t.game_result_log[first_hand] = object()
+
+    t.start_new_hand()
+
+    assert first_hand not in t.game_result_log
+    assert t.game_result_log == {}
+
+
 def test_malformed_metadata_and_failure_do_not_force_call():
     actions=[{'action':'FOLD'},{'action':'CALL','amount':10}]
     assert parse_response('invalid',actions).action == 'FOLD'

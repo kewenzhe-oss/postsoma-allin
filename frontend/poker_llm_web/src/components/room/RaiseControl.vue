@@ -74,7 +74,12 @@ watch([minInvest, maxInvest], ([minimum, maximum]) => {
 })
 
 defineExpose({
-  focusFirst: () => root.value?.focus()
+  focusFirst: () => {
+    const focusTarget = root.value?.querySelector(
+      '.size-grid button:not(:disabled), .custom-size input, .custom-size button:not(:disabled), .actions button:not(:disabled)'
+    )
+    ;(focusTarget || root.value)?.focus()
+  }
 })
 </script>
 

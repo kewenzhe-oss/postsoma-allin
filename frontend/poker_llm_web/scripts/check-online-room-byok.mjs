@@ -144,7 +144,7 @@ assert.equal(classifyByokError('UNSUPPORTED_PROVIDER', 'Unsupported AI provider.
 assert.equal(classifyByokError('CONFIG_ERROR', 'An API key is required.'), 'CONFIG_ERROR')
 assert.equal(isByokPolicyError('ENDPOINT_NOT_ALLOWED'), true)
 assert.equal(isByokPolicyError('HTTP_500'), false)
-for (const code of ['ENDPOINT_NOT_ALLOWED', 'HTTPS_REQUIRED', 'INVALID_ENDPOINT', 'MISSING_BASE_URL', 'UNSUPPORTED_PROVIDER', 'AI_UNAVAILABLE', 'ROOM_CLOSED', 'ROOM_EXPIRED', 'ROOM_NOT_FOUND', 'INVALID_TOKEN', 'CONNECTION_REPLACED', 'CONNECTION_LOST', 'ACTION_REJECTED', 'INVALID_MESSAGE']) {
+for (const code of ['ENDPOINT_NOT_ALLOWED', 'HTTPS_REQUIRED', 'INVALID_ENDPOINT', 'MISSING_BASE_URL', 'UNSUPPORTED_PROVIDER', 'AI_UNAVAILABLE', 'ROOM_CLOSED', 'ROOM_EXPIRED', 'ROOM_NOT_FOUND', 'INVALID_TOKEN', 'CONNECTION_REPLACED', 'CONNECTION_LOST', 'ACTION_REJECTED', 'INVALID_MESSAGE', 'REVIEW_RETRY_EXPIRED', 'REVIEW_RETRY_LIMIT', 'REVIEW_RETRY_COOLDOWN']) {
   const zh = describeOnlineError(code, '', true)
   const en = describeOnlineError(code, '', false)
   assert.ok(zh && en && zh !== en, `bilingual copy missing for ${code}`)
@@ -547,6 +547,12 @@ for (const [code, reason, expected] of [
   assert.equal(store.retryMatchReview(), true)
   assert.equal(store.latestGameResult.review.status, 'pending')
   assert.deepEqual(ws.sent.at(-1), { type: 'retry_match_review' })
+  ws.message(engineEvent(80, 'ai_match_review', {
+    status: 'error',
+    error_code: 'REVIEW_RETRY_EXPIRED'
+  }))
+  assert.equal(store.latestGameResult.review.status, 'error')
+  assert.equal(store.latestGameResult.review.error_code, 'REVIEW_RETRY_EXPIRED')
 
   ws.serverClose(1006)
   store.latestGameResult = {
@@ -640,8 +646,13 @@ assert.ok(panelSource.includes('classifyByokError'))
 assert.ok(panelSource.includes(':aria-label="copy.displayName"'))
 assert.ok(panelSource.includes(':aria-label="copy.aiProvider"'))
 assert.ok(panelSource.includes(':aria-label="apiKeyLabel"'))
+assert.ok(panelSource.includes('autocomplete="off"'))
+assert.ok(panelSource.includes('name="byok-api-key"'))
+assert.ok(panelSource.includes('spellcheck="false"'))
 assert.ok(panelSource.includes('.preset-chip {\n  min-height: 32px;'))
 assert.ok(panelSource.includes('.clear-key-btn,\n  .preset-chip {\n    min-height: 44px;'))
+assert.ok(playerSeatSource.includes('transform:translate(50%, -50%)'))
+assert.ok(playerSeatSource.includes('min-width:34px'))
 
 // Bilingual copy keys exist once in zh and once in en.
 for (const key of ['customEndpointHint', 'officialApiHint', 'endpointChangeHint', 'keyNotStoredHint', 'clearKey', 'connectionVerified', 'connectionFailed']) {
@@ -701,7 +712,9 @@ assert.ok(!actionPanelSource.includes('opacity: 0.38'))
 assert.ok(actionPanelSource.includes('aria-keyshortcuts'))
 assert.ok(actionPanelSource.includes('props.shortcutsEnabled'))
 assert.ok(actionPanelSource.includes('class="action-summary-banner"'))
-assert.ok(actionPanelSource.includes('input, textarea, select'))
+assert.ok(actionPanelSource.includes('const interactiveSelector'))
+assert.ok(actionPanelSource.includes("'button'"))
+assert.ok(actionPanelSource.includes('.el-message-box'))
 assert.ok(actionPanelSource.includes("key === 'escape'"))
 assert.ok(actionPanelSource.includes('focusFirst()'))
 assert.ok(actionPanelSource.includes('--action-columns'))
@@ -748,6 +761,10 @@ assert.ok(gameOverSource.includes('returnFocusElement?.isConnected'))
 assert.ok(gameOverSource.includes('overflow-y: auto'))
 assert.ok(gameOverSource.includes('reviewRetryTimedOut'))
 assert.ok(gameOverSource.includes('reviewAnnouncement'))
+assert.ok(gameOverSource.includes('reviewErrorMessage'))
+assert.ok(gameOverSource.includes('reviewCanRetry'))
+assert.ok(gameOverSource.includes('REVIEW_RETRY_EXPIRED'))
+assert.ok(gameOverSource.includes('REVIEW_RETRY_LIMIT'))
 assert.ok(!gameOverSource.includes('class="match-review" aria-live'))
 assert.ok(tableStageSource.includes('role="region"'))
 assert.ok(communityCardsSource.includes('v-if="stage"'))

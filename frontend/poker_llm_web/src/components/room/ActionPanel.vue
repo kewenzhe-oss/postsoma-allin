@@ -74,7 +74,7 @@
               class="act-btn raise-btn"
               :disabled="disabled"
               aria-keyshortcuts="R"
-              @click="openRaisePanel(false)"
+              @click="openRaisePanel(true)"
             >
               <span>{{ currentBet ? (isZh ? '加注' : 'Raise') : (isZh ? '下注' : 'Bet') }}</span>
               <kbd class="hotkey-hint" aria-hidden="true">R</kbd>
@@ -259,7 +259,26 @@ const handleHotkeys = (event) => {
   }
 
   const active = document.activeElement
-  if (active?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+  const interactiveSelector = [
+    'input',
+    'textarea',
+    'select',
+    'button',
+    'a[href]',
+    '[contenteditable="true"]',
+    '[role="button"]',
+    '[role="link"]',
+    '[role="tab"]',
+    '[role="textbox"]',
+    '[role="dialog"]',
+    '[role="alertdialog"]',
+    '.el-overlay',
+    '.el-message-box'
+  ].join(', ')
+  if (
+    active?.closest?.(interactiveSelector) ||
+    event.target?.closest?.(interactiveSelector)
+  ) return
   if (isRaising.value) return
 
   if (key === 'f') {

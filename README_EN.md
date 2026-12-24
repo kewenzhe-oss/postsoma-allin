@@ -4,7 +4,7 @@
 
 POSTSOMA · ALLIN is an open-source poker decision-thinking tool. It uses the connected sequence **Hand → Context → Range → Price → Risk** to help players separate known information, stated assumptions, and remaining uncertainty before choosing an action.
 
-[Live product](https://www.205033.xyz/) · [简体中文](README.md) · [Method & evidence](https://www.205033.xyz/about/) · [Source repository](https://github.com/postsoma-2050/Poker)
+[Live product](https://www.205033.xyz/) · [简体中文](README.md) · [Method & evidence](https://www.205033.xyz/about/) · [Source repository](https://github.com/kewenzhe-oss/postsoma-allin)
 
 ## Product position
 
@@ -88,7 +88,7 @@ FastAPI
 ## Repository structure
 
 ```text
-Poker/
+postsoma-allin/
 ├── frontend/poker_llm_web/       # Vue app, learning tools, and SEO/GEO assets
 ├── online/                       # FastAPI rooms, WebSocket, AI providers, sessions
 ├── tests/                        # API and online-engine regression tests
@@ -97,8 +97,10 @@ Poker/
 ├── poker_engine.py               # Poker engine shared by online play and the CLI
 ├── engine_info.py                # Core card/suit/stage definitions
 ├── game_info.py                  # Table state data structures
-├── requirements.txt              # Python runtime dependencies for online/
-├── requirements-dev.txt          # Python test dependencies
+├── requirements.txt              # Upgradable Python runtime bounds
+├── requirements.lock             # Reproducible runtime dependency lock
+├── requirements-dev.txt          # Python test dependency bounds
+├── requirements-dev.lock         # Full CI test dependency lock
 └── LICENSE                       # MIT License
 ```
 
@@ -106,15 +108,15 @@ Poker/
 
 ### Requirements
 
-- Node.js 18+
+- Node.js 22+
 - npm
 - Python 3.10+
 
 ### 1. Clone
 
 ```bash
-git clone https://github.com/postsoma-2050/Poker.git
-cd Poker
+git clone https://github.com/kewenzhe-oss/postsoma-allin.git
+cd postsoma-allin
 ```
 
 ### 2. Start the frontend
@@ -136,8 +138,8 @@ From the repository root in another terminal:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install -r requirements.txt
-ALLOWED_ORIGINS=http://localhost:5173 uvicorn online.app:app --reload --port 8000
+python3 -m pip install -r requirements.lock
+ALLOWED_ORIGINS=http://localhost:5173 uvicorn online.app:app --reload --port 8000 --ws-max-size 8192
 ```
 
 Windows PowerShell activation and startup:
@@ -145,7 +147,7 @@ Windows PowerShell activation and startup:
 ```powershell
 .venv\Scripts\Activate.ps1
 $env:ALLOWED_ORIGINS="http://localhost:5173"
-uvicorn online.app:app --reload --port 8000
+uvicorn online.app:app --reload --port 8000 --ws-max-size 8192
 ```
 
 > Rooms and WebSocket connections live in FastAPI process memory, so production deployments must run a single worker (`--workers 1`). See [.env.example](.env.example) for all environment variables.
@@ -155,6 +157,8 @@ Create `frontend/poker_llm_web/.env.local`:
 ```env
 VITE_API_URL=http://localhost:8000
 ```
+
+`npm run build` validates `VITE_API_URL`. Production builds require a public HTTPS origin without credentials, query parameters, or fragments.
 
 Health check: `http://localhost:8000/health`.
 
@@ -186,7 +190,7 @@ Run inside `frontend/poker_llm_web`:
 ## Python tests
 
 ```bash
-python3 -m pip install -r requirements.txt -r requirements-dev.txt
+python3 -m pip install -r requirements-dev.lock
 python3 -m pytest
 ```
 
@@ -194,7 +198,7 @@ python3 -m pytest
 
 - Training answers, language preference, and review history may be stored in browser localStorage/sessionStorage. There is no learning-account database.
 - BYOK keys are kept in browser memory during use. Connection tests and AI games transmit the credential to the POSTSOMA backend and the selected provider. Browser storage can retain non-secret provider settings.
-- Built-in HTTPS endpoints work by default. Operators can opt into trusted endpoint overrides with the comma-separated `BYOK_ALLOWED_HOSTS` setting and restrict outbound traffic at the network layer.
+- Built-in HTTPS endpoints work by default, together with the approved BYOK-compatible hosts `api.gptsapi.net` and `api.mistral.ai`. Operators can add trusted endpoint overrides with the comma-separated `BYOK_ALLOWED_HOSTS` setting and restrict outbound traffic at the network layer.
 - GA4 and Umami receive page categories and sanitized referrers. The manual page-view payloads omit invite IDs, query strings and fragments.
 - Room tokens and live state are operational data and are not published in the sitemap, JSON-LD, or `llms.txt`.
 - Current room state lives in server memory and is not guaranteed to survive a restart.
@@ -222,7 +226,7 @@ These assets improve machine readability; they do not guarantee search ranking, 
 
 ## Contributing
 
-Use [Issues](https://github.com/postsoma-2050/Poker/issues) for reproducible reports, or open a focused Pull Request. Range, probability, or strategy data must include its source, version, scenario assumptions, license, and validation method before it can be admitted as training truth.
+Use [Issues](https://github.com/kewenzhe-oss/postsoma-allin/issues) for reproducible reports, or open a focused Pull Request. Range, probability, or strategy data must include its source, version, scenario assumptions, license, and validation method before it can be admitted as training truth.
 
 ## License
 

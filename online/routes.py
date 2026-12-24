@@ -3,7 +3,7 @@ import json
 import os
 import secrets
 import time
-from collections import defaultdict, deque
+from collections import deque
 import httpx
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from online.ws_schemas import (
@@ -16,6 +16,7 @@ from online.ai_providers import (
     PROVIDER_ALLOWLIST, ProviderConfigError, outbound_semaphore, provider_client,
     provider_headers, resolve_provider_endpoint, validate_host_ip_safety,
 )
+from online.poker_ai_engine import build_connection_test_payload, extract_provider_text
 
 router = APIRouter()
 
@@ -27,19 +28,37 @@ class SlidingWindowLimiter:
     """Small in-memory per-key limiter; state is process-local like the rooms."""
 
     def __init__(self):
-        self._hits: dict[str, deque] = defaultdict(deque)
+        self._hits: dict[str, deque] = {}
+        self._last_prune = 0.0
 
     def reset(self):
         self._hits.clear()
+        self._last_prune = 0.0
+
+    @staticmethod
+    def _trim(hits: deque, now: float, window: float):
+        while hits and now - hits[0] > window:
+            hits.popleft()
+
+    def _prune_empty_keys(self, now: float):
+        if now - self._last_prune < 30.0:
+            return
+        self._last_prune = now
+        for key, hits in list(self._hits.items()):
+            self._trim(hits, now, 60.0)
+            if not hits:
+                self._hits.pop(key, None)
 
     def allow(self, key: str, limit: int, window: float) -> bool:
         now = time.monotonic()
-        hits = self._hits[key]
-        while hits and now - hits[0] > window:
-            hits.popleft()
+        hits = self._hits.setdefault(key, deque())
+        self._trim(hits, now, window)
         if len(hits) >= limit:
+            if not hits:
+                self._hits.pop(key, None)
             return False
         hits.append(now)
+        self._prune_empty_keys(now)
         return True
 
 
@@ -50,9 +69,21 @@ HTTP_LIMITS = {"create_room": 60, "join_room": 120, "test_connection": 30}
 def _enforce_rate_limit(request: Request, bucket: str):
     if os.getenv("RATE_LIMIT_ENABLED", "1") == "0":
         return
-    client = request.client.host if request.client else "unknown"
+    client = _client_identity(request)
     if not http_limiter.allow(f"{bucket}:{client}", HTTP_LIMITS[bucket], 60.0):
         raise HTTPException(status_code=429, detail="Too many requests. Please retry shortly.")
+
+
+def _client_identity(request: Request) -> str:
+    """Use proxy headers only when deployment explicitly marks the proxy trusted."""
+    if os.getenv("TRUST_PROXY_HEADERS", "0") == "1":
+        forwarded = request.headers.get("x-forwarded-for", "")
+        candidate = forwarded.split(",", 1)[0].strip()
+        if not candidate:
+            candidate = request.headers.get("x-real-ip", "").strip()
+        if 0 < len(candidate) <= 64:
+            return candidate
+    return request.client.host if request.client else "unknown"
 
 
 async def _test_provider(endpoint: str, protocol: str, api_key: str, model: str) -> tuple[bool, str, str | None]:
@@ -62,21 +93,22 @@ async def _test_provider(endpoint: str, protocol: str, api_key: str, model: str)
             "generationConfig": {"maxOutputTokens": 128},
         }
     else:
-        payload = {
-            "model": model,
-            "messages": [{"role": "user", "content": "Reply with OK only."}],
-            "max_tokens": 5,
-        }
+        payload = build_connection_test_payload(model)
 
-    try:
+    async def request_provider():
         await validate_host_ip_safety(endpoint)
         async with outbound_semaphore():
             async with provider_client(httpx.Timeout(15.0, connect=8.0)) as client:
-                response = await asyncio.wait_for(
-                    client.post(endpoint, headers=provider_headers(protocol, api_key), json=payload),
-                    timeout=15.0,
-                )
+                return await client.post(endpoint, headers=provider_headers(protocol, api_key), json=payload)
+
+    try:
+        response = await asyncio.wait_for(request_provider(), timeout=15.0)
         if response.status_code == 200:
+            try:
+                data = response.json()
+                extract_provider_text(protocol, data)
+            except (ValueError, TypeError):
+                return False, "Provider returned an invalid response envelope", "INVALID_RESPONSE"
             return True, "Connection verified", None
         return False, f"Provider returned {response.status_code}", f"HTTP_{response.status_code}"
     except (asyncio.TimeoutError, httpx.TimeoutException):
@@ -136,7 +168,8 @@ async def create_room(req: CreateRoomRequest, request: Request):
         if not api_key:
             raise HTTPException(status_code=422, detail="An API key is required.")
         try:
-            resolve_provider_endpoint(provider_name, model, req.ai_config.base_url)
+            endpoint, _ = resolve_provider_endpoint(provider_name, model, req.ai_config.base_url)
+            await validate_host_ip_safety(endpoint)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -239,7 +272,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, token: str = ""
                 continue
             try:
                 data = json.loads(raw)
-            except ValueError:
+            except (ValueError, RecursionError):
                 data = None
             if not isinstance(data, dict):
                 if not await reject("INVALID_MESSAGE", "Invalid message format"):

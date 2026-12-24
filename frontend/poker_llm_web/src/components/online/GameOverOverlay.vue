@@ -129,11 +129,9 @@
           {{ isZh ? 'AI 正在结合全场牌局整理深度复盘…' : 'AI is analyzing your hands for a full match review…' }}
         </p>
         <div v-else class="review-fallback-row">
-          <p class="review-status-note">
-            {{ isZh ? 'AI 复盘暂时无法生成，你仍可查看上方本场统计。' : 'AI review is unavailable. Your match statistics are shown above.' }}
-          </p>
+          <p class="review-status-note">{{ reviewErrorMessage }}</p>
           <button
-            v-if="result.review?.status === 'error'"
+            v-if="reviewCanRetry"
             type="button"
             class="btn-retry-review"
             @click="retryReview"
@@ -237,7 +235,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isZh } from '@/i18n/locale.js'
 import CardView from './CardView.vue'
 import { normalizeCard } from '@/utils/cardFormat'
-import { useOnlineStore } from '@/stores/online'
+import { describeOnlineError, useOnlineStore } from '@/stores/online'
 
 const onlineStore = useOnlineStore()
 const dialogRoot = ref(null)
@@ -312,6 +310,25 @@ const reviewConnectionFailed = computed(() => (
   onlineStore.errorCode === 'CONNECTION_LOST' &&
   onlineStore.connectionStatus !== 'connected'
 ))
+const reviewErrorCode = computed(() => (
+  String(props.result?.review?.error_code || '').trim().toUpperCase()
+))
+const reviewRetryUnavailable = computed(() => (
+  reviewErrorCode.value === 'REVIEW_RETRY_EXPIRED' ||
+  reviewErrorCode.value === 'REVIEW_RETRY_LIMIT'
+))
+const reviewCanRetry = computed(() => (
+  props.result.review?.status === 'error' &&
+  !reviewRetryUnavailable.value
+))
+const reviewErrorMessage = computed(() => {
+  const fallback = isZh.value
+    ? 'AI 复盘暂时无法生成，你仍可查看上方本场统计。'
+    : 'AI review is unavailable. Your match statistics are shown above.'
+  return reviewErrorCode.value
+    ? describeOnlineError(reviewErrorCode.value, fallback, isZh.value)
+    : fallback
+})
 
 function scheduleReviewTimeout(status) {
   if (reviewStatusTimer) {
@@ -351,6 +368,7 @@ const reviewAnnouncement = computed(() => {
     return isZh.value ? 'AI 正在生成对局复盘。' : 'The AI is generating the match review.'
   }
   if (props.result.review?.status === 'error') {
+    if (reviewRetryUnavailable.value) return reviewErrorMessage.value
     return isZh.value ? 'AI 复盘生成失败，可以重试。' : 'The AI review failed and can be retried.'
   }
   return ''

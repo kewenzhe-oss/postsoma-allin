@@ -44,6 +44,13 @@ PROVIDER_ALLOWLIST = {
     }
 }
 
+# Approved BYOK override hosts. Unknown hosts still require an explicit
+# deployment-level BYOK_ALLOWED_HOSTS entry.
+DEFAULT_BYOK_ALLOWED_HOSTS = frozenset({
+    "api.gptsapi.net",
+    "api.mistral.ai",
+})
+
 
 def resolve_endpoint(provider_info: dict, model: str, base_url: str | None) -> tuple[str, str]:
     protocol = provider_info.get('protocol', 'openai')
@@ -102,7 +109,12 @@ def resolve_provider_endpoint(provider_name: str, model: str, base_url: str | No
         return endpoint, protocol
 
     # Overrides must be trusted deployments explicitly configured by the operator.
-    approved_hosts = {name.strip().lower() for name in os.getenv('BYOK_ALLOWED_HOSTS', '').split(',') if name.strip()}
+    approved_hosts = set(DEFAULT_BYOK_ALLOWED_HOSTS)
+    approved_hosts.update(
+        name.strip().lower()
+        for name in os.getenv('BYOK_ALLOWED_HOSTS', '').split(',')
+        if name.strip()
+    )
     if host not in approved_hosts or '.' not in host or host.endswith(('.local', '.localhost')):
         raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'This endpoint is not enabled for this provider.')
     try:
@@ -113,11 +125,13 @@ def resolve_provider_endpoint(provider_name: str, model: str, base_url: str | No
 
 
 def is_public_ip(address: str) -> bool:
-    ip = ipaddress.ip_address(address)
-    return not (
-        ip.is_private or ip.is_loopback or ip.is_link_local
-        or ip.is_multicast or ip.is_reserved or ip.is_unspecified
-    )
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    # is_global covers shared carrier-grade NAT, site-local, documentation,
+    # benchmarking, multicast, reserved, and other non-routable ranges.
+    return ip.is_global and not getattr(ip, 'is_site_local', False)
 
 
 async def validate_host_ip_safety(endpoint: str) -> None:

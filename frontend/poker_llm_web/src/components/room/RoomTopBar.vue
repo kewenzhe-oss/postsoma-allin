@@ -456,4 +456,41 @@ function stageLabel(value) {
     max-width: 74px;
   }
 }
+
+@media (max-width: 380px) {
+  .room-top-bar {
+    padding: 0 0.45rem;
+  }
+
+  .room-brand-link,
+  .ai-opponent {
+    display: none;
+  }
+
+  .left,
+  .right {
+    gap: 0.28rem;
+  }
+
+  .left {
+    flex: 0 0 auto;
+  }
+
+  .right {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .handbook-btn,
+  .copy-btn,
+  .leave-btn {
+    min-width: 44px;
+    flex: 0 0 44px;
+  }
+
+  .room-locale-switcher :deep(.locale-option) {
+    min-width: 40px;
+    padding: 0 0.38rem;
+  }
+}
 </style>

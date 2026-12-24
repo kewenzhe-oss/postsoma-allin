@@ -1,5 +1,6 @@
 """Regression tests for the EGM audit hardening pass."""
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -10,11 +11,14 @@ from online.ai_action_parser import parse_response
 from online.ai_prompt_builder import build_opponent_profile_summary
 from online.ai_providers import ProviderConfigError, is_public_ip, resolve_provider_endpoint
 from online.app import app, is_origin_allowed
-from online.connection_manager import ConnectionManager, ConnectionState, MAX_OUTBOX_BACKLOG
-from online.engine_adapter import OnlinePokerEngineAdapter
+from online.connection_manager import (
+    ConnectionManager, ConnectionState, MAX_OUTBOX_BACKLOG, MAX_REPLAY_EVENTS,
+)
+from online.engine_adapter import MAX_EVENT_HISTORY, OnlinePokerEngineAdapter
 from online.game_session import AI_SEAT_ID, GameSession
 from online.opponent_model import OpponentModelTracker
 from online.room_manager import RoomCapacityError, RoomManager, room_manager
+from online.schemas import EngineEvent
 
 AVAILABLE = [
     {"action": "FOLD"},
@@ -54,6 +58,48 @@ def test_parser_reads_json_with_nested_braces_in_reason():
     assert result.action == "CALL" and result.parse_status == "json_ok"
 
 
+def test_parser_accepts_markdown_formatted_decision_label():
+    result = parse_response("**Action**: CALL", AVAILABLE)
+    assert (result.action, result.parse_status) == ("CALL", "anchored_ok")
+
+
+def test_parser_prefers_final_prose_decision_over_json_draft():
+    result = parse_response('Draft: {"action":"ALL_IN"}\nDecision: FOLD', AVAILABLE)
+    assert (result.action, result.parse_status) == ("FOLD", "anchored_ok")
+
+
+def test_parser_ignores_decision_words_inside_json_reason():
+    result = parse_response(
+        '{"action":"FOLD","reason":"I considered Decision: RAISE but rejected it"}',
+        AVAILABLE,
+    )
+    assert (result.action, result.parse_status) == ("FOLD", "json_ok")
+
+
+def test_parser_prefers_later_json_after_rejected_anchor():
+    result = parse_response(
+        'I considered Decision: RAISE 30 but rejected it.\n{"action":"FOLD"}',
+        AVAILABLE,
+    )
+    assert (result.action, result.parse_status) == ("FOLD", "json_ok")
+
+
+def test_parser_uses_final_anchor_on_same_line_after_rejection():
+    result = parse_response(
+        "Decision: RAISE 40 but I rejected it; Decision: CALL",
+        AVAILABLE,
+    )
+    assert (result.action, result.parse_status) == ("CALL", "anchored_ok")
+
+
+def test_parser_keeps_positive_decision_after_considering_an_alternative():
+    result = parse_response(
+        "I considered folding, but my Decision: RAISE 40 is final.",
+        AVAILABLE,
+    )
+    assert (result.action, result.amount, result.parse_status) == ("RAISE", 40, "anchored_ok")
+
+
 def test_parser_rejects_out_of_range_raise_instead_of_adjusting():
     result = parse_response("Decision: RAISE 100000", AVAILABLE)
     assert result.action == "RAISE" and result.amount is None
@@ -79,6 +125,17 @@ def test_online_table_does_not_accumulate_game_log():
     adapter.add_player("b", "B")
     adapter.start_hand()
     assert len(adapter.table.game_log) == 0
+
+
+def test_adapter_event_history_is_bounded_but_sequence_keeps_advancing():
+    adapter = OnlinePokerEngineAdapter()
+    for index in range(MAX_EVENT_HISTORY + 12):
+        adapter._add_event("probe", {"index": index})
+    events = adapter.event_log()
+    assert len(events) == MAX_EVENT_HISTORY
+    assert events[0].seq == 13
+    assert events[-1].seq == MAX_EVENT_HISTORY + 12
+    assert adapter.event_sequence == MAX_EVENT_HISTORY + 12
 
 
 # ── Opponent model ──────────────────────────────────────────────────────────
@@ -127,7 +184,10 @@ def test_provider_errors_carry_machine_readable_codes(monkeypatch):
 
 def test_non_public_addresses_are_rejected():
     assert is_public_ip('93.184.216.34')
-    for address in ('127.0.0.1', '10.0.0.5', '169.254.169.254', '192.168.1.1', '::1', '0.0.0.0'):
+    for address in (
+        '127.0.0.1', '10.0.0.5', '169.254.169.254', '192.168.1.1',
+        '100.64.0.1', '::1', 'fec0::1', '0.0.0.0',
+    ):
         assert not is_public_ip(address)
 
 
@@ -198,6 +258,23 @@ async def test_slow_consumer_is_evicted_instead_of_growing_forever():
     assert manager._offer(connection, {'type': 'y'}) is False
     assert connection.closed
     assert connection.outbox.qsize() == MAX_OUTBOX_BACKLOG
+
+
+def test_reconnect_replay_is_bounded_and_advances_cursor():
+    manager = ConnectionManager()
+    events = [
+        EngineEvent(seq=index, type="state_updated", payload={"trigger": str(index)})
+        for index in range(1, MAX_REPLAY_EVENTS + 51)
+    ]
+    session = SimpleNamespace(adapter=SimpleNamespace(event_log=lambda: events))
+    connection = ConnectionState(
+        "room", "p1", MagicMock(), 1, asyncio.Queue(), ready=False,
+    )
+
+    manager._enqueue_replay(connection, session)
+
+    assert connection.outbox.qsize() == MAX_REPLAY_EVENTS
+    assert connection.last_event_seq == MAX_REPLAY_EVENTS + 50
 
 
 # ── Room limits ─────────────────────────────────────────────────────────────

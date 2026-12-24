@@ -53,7 +53,7 @@
 
 `POST /api/ai/test-connection` 接收與 `ai_config` 相同的欄位，即使驗證或連線失敗亦回傳 HTTP `200`（`ok: false`），包含 `ok`、`model`、`message` 與 `error_code`。
 
-常見 `error_code`：`UNSUPPORTED_PROVIDER`、`MISSING_BASE_URL`、`HTTPS_REQUIRED`、`INVALID_ENDPOINT`、`ENDPOINT_NOT_ALLOWED`、`CONFIG_ERROR`、`TIMEOUT`、`NETWORK_ERROR`、`HTTP_<status>`。內建 HTTPS 端點預設可用。自訂主機須列入 `BYOK_ALLOWED_HOSTS` 且解析為公開 IP。
+常見 `error_code`：`UNSUPPORTED_PROVIDER`、`MISSING_BASE_URL`、`HTTPS_REQUIRED`、`INVALID_ENDPOINT`、`ENDPOINT_NOT_ALLOWED`、`CONFIG_ERROR`、`TIMEOUT`、`NETWORK_ERROR`、`INVALID_RESPONSE`、`HTTP_<status>`。HTTP `200` 也必須包含可讀的 assistant 回覆，錯誤包絡不會被當成成功。內建 HTTPS 端點與 `api.gptsapi.net`、`api.mistral.ai` 預設核准。其他自訂主機須列入 `BYOK_ALLOWED_HOSTS`、在建立房間前完成 DNS/IP 安全檢查，且解析為公開全域 IP。
 
 ---
 
@@ -61,13 +61,15 @@
 
 - **URL**：`wss://<domain>/ws/rooms/{room_id}?token={player_token}`
 
-連線建立或重連時，伺服器先驗證 `Origin`（依據 `ALLOWED_ORIGINS`），再送出該玩家可見的歷史事件與 `state_sync`，接著推播即時訊息。每條連線上可見的事件 `seq` 遞增。其他玩家的私牌事件與僅即時事件會讓全域序號留空。新連線接管同一席位，舊連線收到 `4001` 關閉。
+連線建立或重連時，伺服器先驗證 `Origin`（依據 `ALLOWED_ORIGINS`），再送出最多 400 條該玩家可見的近期歷史事件與權威 `state_sync`，接著推播即時訊息。每條連線上可見的事件 `seq` 遞增。其他玩家的私牌事件與僅即時事件會讓全域序號留空。房間事件歷史上限為 3,000 條，完整當前局面由 `state_sync` 還原。新連線接管同一席位，舊連線收到 `4001` 關閉。
 
 常見關閉代碼：`4000`（房間關閉/過期）、`4001`（被新連線接管）、`4003`（無效 token 或 Origin 不允許）、`4004`（房間不存在/已關閉）、`1001`（伺服器關閉）、`1008`（慢速消費者佇列超限）、`1011`（初始化或傳送失敗）。
 
 所需真人全部連線後才開第一手。短暫斷線會暫停玩家回合，重連後延續剩餘時間。主動離房或重連寬限用盡時，房間結束並釋放資源。已完成對局可在保留期間查看結果。
 
 預設閒置房間保留 30 分鐘，斷線寬限 30 秒，已結束的對局保留 15 分鐘。部署方可分別調整 `ROOM_TTL_SECONDS`、`CONNECTION_GRACE_SECONDS` 和 `GAME_OVER_RETENTION_SECONDS`。
+
+WebSocket 文字訊息應用層上限為 8 KiB。以 `online.app` 直接啟動時會同步設定 Uvicorn 的 `ws_max_size`；外部啟動指令仍應加上 `--ws-max-size 8192`，反向代理也應設定相同或更低的上限。
 
 ---
 
@@ -156,6 +158,8 @@ Server 主動推播給 Client 的訊息格式。所有訊息最外層都有 `typ
 - `ai_unavailable`（僅即時廣播，不重播）
 - `game_over`
 - `ai_match_review`（`status`: `pending` | `ready` | `error` | `unavailable`）
+  - 失敗重試被拒絕時，`status=error` 並帶 `error_code`：`REVIEW_RETRY_EXPIRED`、`REVIEW_RETRY_LIMIT` 或 `REVIEW_RETRY_COOLDOWN`
+  - `REVIEW_RETRY_COOLDOWN` 另帶 `retry_after_seconds`，用戶端可據此更新重試提示
 
 ### 3.3 Error (`error`)
 用於通知使用者的操作被拒絕。

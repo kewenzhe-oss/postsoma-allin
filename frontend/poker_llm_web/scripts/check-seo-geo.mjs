@@ -41,7 +41,7 @@ const controlledText = [indexHtml, robots, sitemap, llms, llmsFull, router, abou
 for (const staleOrigin of ['postsoma-allin.com', 'prayselah.org']) {
   assert(!controlledText.includes(staleOrigin), `stale origin remains: ${staleOrigin}`)
 }
-const staleSourceRepository = ['github.com', 'kewenzhe-oss', 'postsoma-allin'].join('/')
+const staleSourceRepository = ['github.com', 'postsoma-2050', 'Poker'].join('/')
 assert(!controlledText.includes(staleSourceRepository), 'stale source repository remains')
 
 assert(indexHtml.includes(`<link rel="canonical" href="${SITE_URL}"`), 'home canonical is missing or incorrect')

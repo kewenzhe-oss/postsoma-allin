@@ -410,7 +410,19 @@ const shouldShowCards = computed(() => true)
  .seat-wrapper:not(.is-opponent) .cards-area,
  .seat-wrapper.is-opponent .cards-area { margin:0; }
  .seat-wrapper:not(.is-opponent) .bet-chip,
- .seat-wrapper.is-opponent .bet-chip { top:50%; bottom:auto; right:auto; left:calc(100% + .4rem); transform:translateY(-50%); width:auto; min-width:34px; height:32px; padding:0 .45rem; border-radius:var(--radius-pill); font-size:11px; }
+ .seat-wrapper.is-opponent .bet-chip {
+   top:50%;
+   bottom:auto;
+   left:auto;
+   right:0;
+   transform:translate(50%, -50%);
+   width:auto;
+   min-width:34px;
+   height:32px;
+   padding:0 .45rem;
+   border-radius:var(--radius-pill);
+   font-size:11px;
+ }
  .status-tag.turn-tag { display:none; }
 }
 @media (min-width:721px) and (max-height:500px) {

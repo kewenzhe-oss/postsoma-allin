@@ -75,6 +75,18 @@ const ERROR_COPY = {
   INVALID_MESSAGE: {
     zh: '传送给牌桌的指令无效，请重新尝试。',
     en: 'The command sent to the table was invalid. Please try again.'
+  },
+  REVIEW_RETRY_EXPIRED: {
+    zh: '为保护 API Key，本次复盘的可重试期限已过。上方对局统计仍可查看，请开始新一局后再生成复盘。',
+    en: 'The retry window for this review has expired to protect the API key. Match statistics remain available, and a new match can generate a fresh review.'
+  },
+  REVIEW_RETRY_LIMIT: {
+    zh: '本场 AI 复盘已达到重试上限。上方对局统计仍可查看。',
+    en: 'This AI review has reached its retry limit. Your match statistics remain available above.'
+  },
+  REVIEW_RETRY_COOLDOWN: {
+    zh: '请稍候几秒再重试 AI 复盘。',
+    en: 'Wait a few seconds before retrying the AI review.'
   }
 }
 
@@ -88,7 +100,7 @@ function roomClosedCodeForReason(reason) {
 
 function apiBaseUrl() {
   const env = import.meta.env
-  return (env && env.VITE_API_URL) || ''
+  return String((env && env.VITE_API_URL) || '').trim().replace(/\/+$/, '')
 }
 
 async function readApiError(res, fallbackMessage) {
@@ -138,8 +150,13 @@ export function isByokPolicyError(code) {
 
 const HEARTBEAT_INTERVAL_MS = 20000
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000]
+const MAX_CLIENT_EVENT_LOG = 3000
+const MAX_ARCHIVED_HANDS = 100
+const MAX_AI_THOUGHTS = 1000
+const MAX_SEEN_EVENT_SEQS = 10000
 // Timers only run in a real browser; Node-based checks have no `document`.
 const hasBrowserTimers = () => typeof document !== 'undefined'
+const isAiPlayerId = (playerId) => typeof playerId === 'string' && playerId.startsWith('ai')
 
 export const useOnlineStore = defineStore('online', () => {
   const roomId = ref('')
@@ -347,7 +364,13 @@ export const useOnlineStore = defineStore('online', () => {
     if (explicitName) return String(explicitName)
     const p = publicState.value?.players?.find(pl => pl.player_id === pId)
     if (p && p.display_name) return String(p.display_name)
-    return String(pId || '').substring(0, 8) || 'Player'
+    return isAiPlayerId(pId) ? 'AI' : 'Player'
+  }
+
+  function trimArchivedHands() {
+    if (archivedHands.value.length > MAX_ARCHIVED_HANDS) {
+      archivedHands.value.splice(MAX_ARCHIVED_HANDS)
+    }
   }
 
   function newHandRecord(handNumber, dealerPlayerId = '') {
@@ -369,7 +392,15 @@ export const useOnlineStore = defineStore('online', () => {
     const raiseTo = rawRaiseTo !== null && rawRaiseTo !== undefined && Number.isFinite(Number(rawRaiseTo))
       ? Number(rawRaiseTo)
       : null
-    const base = { kind: 'action', actorName, playerId: payload.player_id, isWager: false, amount: null, raiseTo: null }
+    const base = {
+      kind: 'action',
+      actorName,
+      playerId: payload.player_id,
+      isAi: isAiPlayerId(payload.player_id),
+      isWager: false,
+      amount: null,
+      raiseTo: null
+    }
 
     if (act === 'FOLD') return { ...base, verb: 'fold' }
     if (act === 'CHECK') return { ...base, verb: 'check' }
@@ -401,6 +432,7 @@ export const useOnlineStore = defineStore('online', () => {
           } else {
             archivedHands.value.unshift({ ...activeHand.value })
           }
+          trimArchivedHands()
         }
         activeHand.value = newHandRecord(handNum, ev.payload.dealer_player_id || '')
         break
@@ -414,15 +446,17 @@ export const useOnlineStore = defineStore('online', () => {
         preflop.actions.push({
           kind: 'blind',
           blind: 'small',
-          actorName: getPlayerDisplayName(ev.payload.small_blind_player_id),
+          actorName: getPlayerDisplayName(ev.payload.small_blind_player_id, ev.payload.small_blind_display_name),
           amount: ev.payload.small_blind,
+          isAi: isAiPlayerId(ev.payload.small_blind_player_id),
           isWager: true
         })
         preflop.actions.push({
           kind: 'blind',
           blind: 'big',
-          actorName: getPlayerDisplayName(ev.payload.big_blind_player_id),
+          actorName: getPlayerDisplayName(ev.payload.big_blind_player_id, ev.payload.big_blind_display_name),
           amount: ev.payload.big_blind,
+          isAi: isAiPlayerId(ev.payload.big_blind_player_id),
           isWager: true
         })
         break
@@ -491,6 +525,7 @@ export const useOnlineStore = defineStore('online', () => {
         } else {
           archivedHands.value.unshift(finishedCopy)
         }
+        trimArchivedHands()
         break
       }
     }
@@ -662,6 +697,9 @@ export const useOnlineStore = defineStore('online', () => {
     }
     if (ev.type === 'ai_thought') {
       aiThoughts.value.push(ev.payload)
+      if (aiThoughts.value.length > MAX_AI_THOUGHTS) {
+        aiThoughts.value.splice(0, aiThoughts.value.length - MAX_AI_THOUGHTS)
+      }
     }
 
     // ── hand_started: clear per-hand state ───────────
@@ -685,16 +723,29 @@ export const useOnlineStore = defineStore('online', () => {
     if (hasSeq) {
       if (seenEventSeqs.has(ev.seq)) return
       seenEventSeqs.add(ev.seq)
+      if (seenEventSeqs.size > MAX_SEEN_EVENT_SEQS) {
+        seenEventSeqs.clear()
+        for (const item of log) {
+          if (typeof item.seq === 'number') seenEventSeqs.add(item.seq)
+        }
+        seenEventSeqs.add(ev.seq)
+      }
       const lastSeq = log.length && typeof log[log.length - 1].seq === 'number' ? log[log.length - 1].seq : null
       if (lastSeq !== null && ev.seq < lastSeq) {
         // A late older event keeps the log ordered but must not rewrite live state.
         let insertAt = log.length
         while (insertAt > 0 && log[insertAt - 1].seq > ev.seq) insertAt -= 1
         log.splice(insertAt, 0, ev)
+        if (log.length > MAX_CLIENT_EVENT_LOG) {
+          log.splice(0, log.length - MAX_CLIENT_EVENT_LOG)
+        }
         return
       }
     }
     log.push(ev)
+    if (log.length > MAX_CLIENT_EVENT_LOG) {
+      log.splice(0, log.length - MAX_CLIENT_EVENT_LOG)
+    }
     applyEngineEvent(ev)
   }
 
