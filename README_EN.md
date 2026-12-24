@@ -110,7 +110,7 @@ postsoma-allin/
 
 - Node.js 22+
 - npm
-- Python 3.10+
+- Python 3.11+
 
 ### 1. Clone
 
