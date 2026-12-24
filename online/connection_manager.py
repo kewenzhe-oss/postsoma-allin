@@ -10,6 +10,8 @@ from online.schemas import EngineEvent
 
 
 logger = logging.getLogger(__name__)
+# Live (non-replay) messages beyond this backlog mean the client cannot keep up.
+MAX_OUTBOX_BACKLOG = 1000
 _STATE_SYNC_EVENT_TYPES = {
     "hand_started",
     "player_action_applied",
@@ -156,8 +158,28 @@ class ConnectionManager:
             return False
         if not self._is_current(connection):
             return False
+        return self._offer(connection, payload)
+
+    def _offer(self, connection: ConnectionState, payload: Dict[str, Any]) -> bool:
+        """Queue a live message; evict consumers whose backlog is unbounded."""
+        if connection.closed:
+            return False
+        if connection.outbox.qsize() >= MAX_OUTBOX_BACKLOG:
+            logger.warning("Evicting slow consumer in room %s player %s", connection.room_id, connection.player_id)
+            self._evict_slow_consumer(connection)
+            return False
         connection.outbox.put_nowait(payload)
         return True
+
+    def _evict_slow_consumer(self, connection: ConnectionState):
+        connection.closed = True
+        if connection.sender_task and not connection.sender_task.done():
+            connection.sender_task.cancel()
+        self._schedule_close(connection.websocket, code=1008, reason="Slow consumer")
+        if self._remove_connection(connection):
+            session = room_manager.get_room(connection.room_id)
+            if session and not getattr(session, "closed", False):
+                session.set_presence(connection.player_id, False)
 
     async def broadcast_state(self, room_id: str):
         self._enqueue_state_sync(room_id)
@@ -171,7 +193,7 @@ class ConnectionManager:
                 continue
             snapshot = self._build_state_sync(session, connection.player_id)
             if snapshot is not None:
-                connection.outbox.put_nowait(snapshot)
+                self._offer(connection, snapshot)
 
     def _broadcast_event(self, room_id: str, event: EngineEvent):
         # Engine events are dispatched synchronously on the event loop, so
@@ -191,14 +213,15 @@ class ConnectionManager:
                 if event_seq:
                     connection.last_event_seq = event_seq
                 if self._is_event_visible(event, connection.player_id):
-                    connection.outbox.put_nowait({"type": "engine_event", "event": asdict(event)})
+                    if not self._offer(connection, {"type": "engine_event", "event": asdict(event)}):
+                        continue
                 delivered.append(connection)
 
             if event.type in _STATE_SYNC_EVENT_TYPES:
                 for connection in delivered:
                     snapshot = self._build_state_sync(session, connection.player_id)
                     if snapshot is not None:
-                        connection.outbox.put_nowait(snapshot)
+                        self._offer(connection, snapshot)
         except Exception:
             logger.exception("Error broadcasting event %s in room %s", getattr(event, "type", "?"), room_id)
 

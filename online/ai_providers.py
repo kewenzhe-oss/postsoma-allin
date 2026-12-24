@@ -1,8 +1,18 @@
+import asyncio
 import ipaddress
 import os
+import socket
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
+
+
+class ProviderConfigError(ValueError):
+    """ValueError carrying a machine-readable code for API consumers."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
 
 
 PROVIDER_ALLOWLIST = {
@@ -39,14 +49,14 @@ def resolve_endpoint(provider_info: dict, model: str, base_url: str | None) -> t
     protocol = provider_info.get('protocol', 'openai')
     endpoint = base_url or provider_info.get('base_url')
     if not endpoint:
-        raise ValueError('An endpoint is required for this provider.')
+        raise ProviderConfigError('MISSING_BASE_URL', 'An endpoint is required for this provider.')
 
     try:
         parsed = urlsplit(endpoint)
         host = parsed.hostname
         port = parsed.port
     except ValueError:
-        raise ValueError('Invalid provider endpoint.') from None
+        raise ProviderConfigError('INVALID_ENDPOINT', 'Invalid provider endpoint.') from None
 
     if (
         parsed.scheme != 'https'
@@ -58,7 +68,12 @@ def resolve_endpoint(provider_info: dict, model: str, base_url: str | None) -> t
         or '\\' in endpoint
         or any(ord(char) <= 32 or ord(char) == 127 for char in endpoint)
     ):
-        raise ValueError('Use an HTTPS endpoint without embedded credentials or fragments.')
+        raise ProviderConfigError(
+            'HTTPS_REQUIRED', 'Use an HTTPS endpoint without embedded credentials or fragments.'
+        )
+
+    if any(segment in ('..', '.') for segment in parsed.path.split('/')):
+        raise ProviderConfigError('INVALID_ENDPOINT', 'Invalid provider endpoint.')
 
     path = parsed.path.rstrip('/')
     if protocol == 'openai' and not path.endswith('/chat/completions'):
@@ -73,9 +88,9 @@ def resolve_endpoint(provider_info: dict, model: str, base_url: str | None) -> t
 def resolve_provider_endpoint(provider_name: str, model: str, base_url: str | None) -> tuple[str, str]:
     provider = PROVIDER_ALLOWLIST.get(provider_name)
     if provider is None:
-        raise ValueError('Unsupported AI provider.')
+        raise ProviderConfigError('UNSUPPORTED_PROVIDER', 'Unsupported AI provider.')
     if not model.strip():
-        raise ValueError('A model name is required.')
+        raise ProviderConfigError('CONFIG_ERROR', 'A model name is required.')
 
     endpoint, protocol = resolve_endpoint(provider, model, base_url)
     if not base_url:
@@ -87,17 +102,112 @@ def resolve_provider_endpoint(provider_name: str, model: str, base_url: str | No
         return endpoint, protocol
 
     # Overrides must be trusted deployments explicitly configured by the operator.
-    approved_hosts = {name.strip().lower() for name in os.getenv('BYOK_ALLOWED_HOSTS', '').split(',')}
+    approved_hosts = {name.strip().lower() for name in os.getenv('BYOK_ALLOWED_HOSTS', '').split(',') if name.strip()}
     if host not in approved_hosts or '.' not in host or host.endswith(('.local', '.localhost')):
-        raise ValueError('This endpoint is not enabled for this provider.')
+        raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'This endpoint is not enabled for this provider.')
     try:
         ipaddress.ip_address(host)
     except ValueError:
         return endpoint, protocol
-    raise ValueError('Use an approved hostname for the provider endpoint.')
+    raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'Use an approved hostname for the provider endpoint.')
 
 
-def provider_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
+def is_public_ip(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local
+        or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+    )
+
+
+async def validate_host_ip_safety(endpoint: str) -> None:
+    """Reject endpoints whose host resolves to a non-public address (DNS rebinding guard).
+
+    Official provider hosts are skipped; only operator-approved overrides are resolved.
+    """
+    host = urlsplit(endpoint).hostname
+    if not host:
+        raise ProviderConfigError('INVALID_ENDPOINT', 'Invalid provider endpoint.')
+    official_hosts = {
+        urlsplit(info['base_url']).hostname
+        for info in PROVIDER_ALLOWLIST.values() if info.get('base_url')
+    }
+    if host in official_hosts:
+        return
+    loop = asyncio.get_running_loop()
+    try:
+        infos = await loop.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        raise ProviderConfigError('NETWORK_ERROR', 'Could not resolve provider host.') from None
+    for info in infos:
+        if not is_public_ip(info[4][0]):
+            raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'Endpoint resolves to a non-public address.')
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    try:
+        value = int(os.getenv(name, ''))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+_outbound_semaphore: asyncio.Semaphore | None = None
+_shared_client: httpx.AsyncClient | None = None
+
+
+def outbound_semaphore() -> asyncio.Semaphore:
+    global _outbound_semaphore
+    if _outbound_semaphore is None:
+        _outbound_semaphore = asyncio.Semaphore(_positive_int_env('MAX_CONCURRENT_AI_REQUESTS', 20))
+    return _outbound_semaphore
+
+
+class _SharedClientHandle:
+    """Async context manager that reuses the pooled client and never closes it."""
+
+    def __init__(self, client: httpx.AsyncClient, timeout: httpx.Timeout):
+        self._client = client
+        self._timeout = timeout
+
+    async def __aenter__(self):
+        return _TimeoutClient(self._client, self._timeout)
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _TimeoutClient:
+    def __init__(self, client: httpx.AsyncClient, timeout: httpx.Timeout):
+        self._client = client
+        self._timeout = timeout
+
+    async def post(self, url, **kwargs):
+        kwargs.setdefault('timeout', self._timeout)
+        return await self._client.post(url, **kwargs)
+
+
+def init_provider_client() -> None:
+    global _shared_client
+    if _shared_client is None:
+        _shared_client = httpx.AsyncClient(
+            follow_redirects=False,
+            trust_env=False,
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+        )
+
+
+async def close_provider_client() -> None:
+    global _shared_client, _outbound_semaphore
+    client, _shared_client = _shared_client, None
+    _outbound_semaphore = None
+    if client is not None:
+        await client.aclose()
+
+
+def provider_client(timeout: httpx.Timeout):
+    if _shared_client is not None:
+        return _SharedClientHandle(_shared_client, timeout)
     return httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False)
 
 

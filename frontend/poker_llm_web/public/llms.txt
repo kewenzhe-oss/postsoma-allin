@@ -6,7 +6,7 @@ POSTSOMA · ALLIN is not a complete GTO solver, an authoritative strategy databa
 
 ## Public Pages
 
-- [Decision Tool](https://www.205033.xyz/): Five-question framework, Range reference, Price Builder, Explorer, and optional free play.
+- [Decision Tool](https://www.205033.xyz/): Five-question framework, Guided River Case, Scenario Library, Range reference & drill, Price Builder, Decision Labs, Explorer, and optional free play.
 - [Method, Evidence, Privacy, and Citation Guide](https://www.205033.xyz/about/): Mission, provenance, data boundaries, privacy notes, citation format, and limitations.
 
 ## Primary Knowledge

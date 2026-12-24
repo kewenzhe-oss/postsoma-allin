@@ -6,7 +6,6 @@
       :result="onlineStore.latestGameResult"
       @rematch="$emit('rematch')"
       @back-to-lobby="$emit('back-to-lobby')"
-      @retry-review="$emit('retry-review')"
     />
 
     <!-- Terminal: the server closed the room normally or the credential/room is gone -->
@@ -21,7 +20,7 @@
     <div v-else-if="onlineStore.isAiError" class="blocking-state error" role="alert">
       <h3>{{ aiErrorCopy }}</h3>
       <div class="blocking-actions">
-        <button type="button" class="primary-blocking-btn" @click="onlineStore.connectWebSocket()">{{ isZh ? '重新连接' : 'Reconnect' }}</button>
+        <button type="button" class="primary-blocking-btn" @click="onlineStore.retryAiTurn()">{{ isZh ? '重试 AI 回合' : 'Retry AI turn' }}</button>
         <button type="button" class="secondary-blocking-btn" @click="$emit('back-to-lobby')">{{ isZh ? '返回检查 AI 设置' : 'Back to AI setup' }}</button>
       </div>
     </div>
@@ -60,7 +59,7 @@ const props = defineProps({
   perceptualState: { type: String, required: true }
 })
 
-defineEmits(['rematch', 'back-to-lobby', 'retry-review'])
+defineEmits(['rematch', 'back-to-lobby'])
 
 const onlineStore = useOnlineStore()
 const isAiRoom = computed(() => onlineStore.roomMode === 'human_vs_ai')

@@ -4,13 +4,20 @@
  * Inventory Source: ~/.config/postsoma/ga4-inventory.json
  */
 
+// The project's own measurement IDs are used only on its production hostnames.
+// Forks, previews and self-hosted builds stay silent unless they set VITE_* IDs.
+const PRODUCTION_HOSTNAMES = ['www.205033.xyz', '205033.xyz']
+const isProductionHost = typeof window !== 'undefined' &&
+  PRODUCTION_HOSTNAMES.includes(window.location.hostname)
+const productionDefault = (value) => (isProductionHost ? value : '')
+
 export const GA_ROLLUP_ID =
-  import.meta.env.VITE_GA_ROLLUP_ID || 'G-NZ2V582QTN'
+  import.meta.env.VITE_GA_ROLLUP_ID || productionDefault('G-NZ2V582QTN')
 
 export const GA_PROJECT_ID =
   import.meta.env.VITE_GA_PROJECT_ID ||
   import.meta.env.VITE_GA_ID ||
-  'G-W4RG20D3C6'
+  productionDefault('G-W4RG20D3C6')
 
 export const GA_PROJECT_NAME =
   import.meta.env.VITE_GA_PROJECT_NAME || 'poker_lab'
@@ -20,11 +27,11 @@ export const GA_COGNITIVE_LAYER =
 
 export const UMAMI_WEBSITE_ID =
   import.meta.env.VITE_UMAMI_WEBSITE_ID ||
-  'c2e32422-cfa1-4182-a9e7-1610e352f737'
+  productionDefault('c2e32422-cfa1-4182-a9e7-1610e352f737')
 
 export const UMAMI_SCRIPT_URL =
   import.meta.env.VITE_UMAMI_SCRIPT_URL ||
-  'https://pulse.postsoma-2050.website/pulse.js'
+  productionDefault('https://pulse.postsoma-2050.website/pulse.js')
 
 export const CROSS_DOMAIN_LIST = [
   ...new Set([

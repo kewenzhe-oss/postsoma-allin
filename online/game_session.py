@@ -19,6 +19,7 @@ Security invariants:
 import asyncio
 import logging
 import json
+import time
 import re
 from dataclasses import asdict
 from typing import Dict, Any, List, Optional, Callable
@@ -26,7 +27,7 @@ from typing import Dict, Any, List, Optional, Callable
 from online.engine_adapter import OnlinePokerEngineAdapter
 from online.schemas import EngineEvent
 from online.ai_schemas import (
-    AIDecisionRequest, AIDecision, AIThoughtEvent,
+    AIDecisionRequest, AIDecision,
     DecisionMemoryEntry,
 )
 from online.opponent_model import OpponentModelTracker
@@ -68,6 +69,10 @@ class GameSession:
         self._runout_task: Optional[asyncio.Task] = None
         self._last_match_review_args: Optional[tuple] = None
         self.turn_timeout_seconds = 60
+        # Minimum perceived "thinking" time; the LLM call itself counts toward it.
+        self.ai_min_turn_delay_seconds = 1.0
+        self._review_attempts = 0
+        self._last_review_attempt_at: Optional[float] = None
         self.tokens: Dict[str, str] = {}  # token -> player_id
         self._disconnect_tasks: Dict[str, asyncio.Task] = {}
         self._turn_timer_player_id: Optional[str] = None
@@ -185,7 +190,11 @@ class GameSession:
         """Asynchronously advance community cards with 1.2s delay during all-in lockdown."""
         try:
             while self.adapter.can_advance_street():
+                if self.closed or self.absent_players:
+                    return
                 await asyncio.sleep(1.2)
+                if self.closed or self.absent_players:
+                    return
                 events = self.adapter.advance_single_street()
                 self._dispatch_events(events)
                 for ev in events:
@@ -309,11 +318,14 @@ class GameSession:
             self._notify_activity()
             if had_absent or not was_connected:
                 self._resume_after_presence()
+            else:
+                self._recover_stalled_ai_turn()
             return
 
         self.absent_players[player_id] = 'left' if left else 'disconnected'
         self._pause_turn_timer()
         self._cancel_delayed_start()
+        self._cancel_runout()
         self._notify_activity()
 
         if left:
@@ -323,8 +335,38 @@ class GameSession:
 
         self._schedule_disconnect_grace(player_id)
 
+    def _ai_turn_stalled(self) -> bool:
+        return (
+            not self.closed
+            and not self.absent_players
+            and self.mode == "human_vs_ai"
+            and self.adapter.current_turn_player_id() == AI_SEAT_ID
+            and (self.turn_timer_task is None or self.turn_timer_task.done())
+        )
+
+    def _recover_stalled_ai_turn(self):
+        """Restart an AI turn that ended without acting (e.g. after ai_unavailable)."""
+        if self._ai_turn_stalled():
+            self._restart_turn_timer()
+
+    def retry_ai_turn(self, player_id: str) -> bool:
+        if player_id == AI_SEAT_ID or not self._ai_turn_stalled():
+            return False
+        self._notify_activity()
+        self._restart_turn_timer()
+        return True
+
+    def _cancel_runout(self):
+        if self._runout_task and not self._runout_task.done():
+            self._runout_task.cancel()
+        self._runout_task = None
+
     def _resume_after_presence(self):
         if self.closed or self.absent_players:
+            return
+
+        if self.adapter.can_advance_street():
+            self._start_runout_task()
             return
 
         public_state = self.adapter.get_public_state()
@@ -389,7 +431,7 @@ class GameSession:
         # Note: asyncio task cancellation is cooperative — the old task may still
         # be executing until its next `await`. The _ai_lock below ensures that
         # the new AI routine will not start running until the old one fully exits.
-        if self.turn_timer_task:
+        if self.turn_timer_task and self.turn_timer_task is not asyncio.current_task():
             self.turn_timer_task.cancel()
 
         if self.closed or self.absent_players:
@@ -445,14 +487,6 @@ class GameSession:
                 logger.debug("AI routine acquired lock but turn has moved on; skipping.")
                 return
 
-            # Brief perceptual delay so the frontend can show "AI thinking…"
-            try:
-                await asyncio.sleep(1.0)
-            except asyncio.CancelledError:
-                # Cancelled during the delay — exit cleanly without submitting.
-                logger.debug("AI routine cancelled during initial sleep.")
-                return
-
             try:
                 request = self._build_decision_request()
 
@@ -462,7 +496,8 @@ class GameSession:
 
                 version = (request.hand_number, request.stage, len(self.adapter.event_log()))
                 loop = asyncio.get_running_loop()
-                deadline = loop.time() + ai_turn_timeout()
+                turn_started = loop.time()
+                deadline = turn_started + ai_turn_timeout()
                 for _ in range(2):
                     remaining = deadline - loop.time()
                     if remaining <= 0:
@@ -473,6 +508,10 @@ class GameSession:
                         )
                     except asyncio.TimeoutError:
                         break
+                    # Pad only the shortfall so slow LLM calls add no extra delay.
+                    shortfall = self.ai_min_turn_delay_seconds - (loop.time() - turn_started)
+                    if shortfall > 0:
+                        await asyncio.sleep(shortfall)
                     current = self.adapter.get_public_state()
                     if (self._current_hand_number, current.stage, len(self.adapter.event_log())) != version or self.adapter.current_turn_player_id() != AI_SEAT_ID:
                         return
@@ -566,20 +605,6 @@ class GameSession:
             position="button/small blind (acts first preflop, last postflop)" if pub.dealer_player_id == AI_SEAT_ID else "big blind (acts last preflop, first postflop)",
         )
 
-    def _broadcast_ai_thought(self, thought: AIThoughtEvent):
-        """Dispatch ai_thought as an EngineEvent so connection_manager forwards it."""
-        # Only send thought_summary, confidence, tags — not raw prompt or API key
-        self._broadcast_ai_thought_payload({
-            "hand_number": thought.hand_number,
-            "stage": thought.stage,
-            "ai_player_id": thought.ai_player_id,
-            "thought_summary": thought.thought_summary[:300],  # hard cap
-            "confidence": thought.confidence,
-            "confidence_reported": thought.confidence_reported,
-            "strategy_tags": thought.strategy_tags,
-            "parse_status": thought.parse_status,
-        })
-
     def _broadcast_ai_thought_payload(self, payload: Dict[str, Any]):
         """Dispatch a sanitized ai_thought payload event."""
         ev = self.adapter._add_event("ai_thought", dict(payload))
@@ -652,6 +677,13 @@ class GameSession:
             return
         if self._review_task and not self._review_task.done():
             return
+        now = time.monotonic()
+        if self._review_attempts >= 4:
+            return
+        if self._last_review_attempt_at is not None and now - self._last_review_attempt_at < 10.0:
+            return
+        self._review_attempts += 1
+        self._last_review_attempt_at = now
         self._notify_activity()
         stats, winner_payload, final_stacks = self._last_match_review_args
         try:
@@ -821,6 +853,8 @@ class GameSession:
             if not zh_section or not en_section:
                 raise ValueError('Invalid match review')
             payload = {'status': 'ready', 'zh': zh_section, 'en': en_section}
+            # The key is no longer needed once the review exists.
+            self.ai_config = None
         except Exception as error:
             logger.warning('AI match review failed (%s)', type(error).__name__)
             payload = {'status': 'error'}
@@ -995,43 +1029,3 @@ class GameSession:
                 self.submit_action(player_id, "FOLD")
         except asyncio.CancelledError:
             pass
-
-
-# ── Heuristic reflection helpers ──────────────────────────────────────────────
-
-def _heuristic_reflection(ai_won: bool, ended_by: str, opponent_profile=None) -> str:
-    """Generate a short reflection note without calling the LLM."""
-    labels = opponent_profile.tendency_labels if opponent_profile else []
-
-    if ended_by == "fold":
-        if ai_won:
-            if "overfolds to pressure" in labels:
-                return "Opponent folded again under pressure; continue aggressive play."
-            return "Opponent folded; pressure strategy working."
-        else:
-            return "I folded; consider defending more against opponent bets."
-    elif ended_by == "showdown":
-        if ai_won:
-            return "Won at showdown; value-betting strategy is paying off."
-        else:
-            if "loose-aggressive" in labels or "frequent all-in" in labels:
-                return "Lost showdown to aggressive opponent; tighten calling range."
-            return "Lost showdown; reassess hand strength estimates."
-    return ""
-
-
-def _default_thought(action: str, request: AIDecisionRequest) -> str:
-    """Generate a short default thought when the model provides no reason."""
-    stage = request.stage
-    to_call = request.to_call
-    if action == "FOLD":
-        return f"Weak hand on {stage}; folding is best."
-    if action == "CHECK":
-        return f"Checking on {stage} to see free card."
-    if action == "CALL":
-        return f"Calling {to_call} on {stage}; pot odds are reasonable."
-    if action == "RAISE":
-        return f"Raising on {stage} to build pot or apply pressure."
-    if action == "ALL_IN":
-        return f"Going all-in on {stage}."
-    return f"Playing {action} on {stage}."

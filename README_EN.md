@@ -16,27 +16,35 @@ The project is designed to build a transferable decision habit—not to reward v
 4. **Price**: What does investing more require? Build the final pot and calculate required equity.
 5. **Risk**: What could distort the decision? Check dirty outs, rake, future betting, missing information, and result bias.
 
-> This project is not a complete GTO solver, an authoritative strategy database, a real-money poker platform, or a verified AI strategy judge.
+> This project is not a complete GTO (Game Theory Optimal) solver, an authoritative strategy database, a real-money poker platform, or a verified AI strategy judge.
 
 ## Current capabilities
 
 ### Learn
 
 - Decision Guide: learn the five-question process without entering cards or pot values.
-- One global English / Simplified Chinese interface preference.
+- Guided River Decision Case: step through all five questions and the final action while separating frozen assumptions, math thresholds, and single-hand outcomes.
+- One global English / Simplified Chinese interface preference stored locally in the browser.
 - Visible separation between math facts, versioned references, AI explanations, user observations, and hand results.
 
 ### Tools
 
-- **Range Reference**: a 169-cell HU preflop matrix with versioned frequencies and assumptions.
-- **Preflop Reference Drill**: compare Raise / Limp / Fold choices inside one explicitly limited scenario.
-- **Price Builder**: build the final pot, calculate required equity, then compare a stated equity assumption.
+- **Scenario Library (`scenario-library-v1`)**: now exposed on the home screen (`/?training=scenario-library`) as the unified training foundation, pairing deterministic HU (Heads-Up) Button 100 BB scenarios (`L3_versioned_training_baseline`) with independent price bridge nodes (`L1_math_fact`). A cross-tool weak-skill review bar aggregates due mistakes across all local storage keys.
+- **Range Reference**: a 169-cell HU preflop matrix with versioned frequencies and assumptions (`hu-btn-rfi-100bb-v1`).
+- **Preflop Reference Drill**: compare Raise / Limp / Fold choices inside one explicitly limited scenario, with reasoning and single-condition variation follow-ups.
+- **Price Builder**: build the final pot, calculate required equity, then compare a stated equity assumption (`pot-odds-catalog-v2`, 32 frozen math questions, 8 per round, backward compatible with `pot-odds-v1`), saving per-skill mistakes.
+- **Range Updating Drill**: 12 frozen questions (6 per round) covering raise, call, and check likelihood updates using combo counts and supplied frequencies.
+- **Combos and Blockers**: 12 card-removal and frozen range-share questions (6 per round) verified by deck enumeration.
+- **Board Changes**: 12 turn made-hand judgment questions (6 per round) verified against the existing hand evaluator.
+- **Betting Price**: 12 zero-showdown-equity river math questions (6 per round) contrasting break-even bluff fold frequency and call equity thresholds, plus betting EV (Expected Value).
+- **Position, SPR & Equity Realization**: 12 questions (1 SPR [Stack-to-Pot Ratio] case + 2 branch-EV cases per round) with explicit conditional variations.
+- **Betting Purpose & Relative Strength**: 3 fixed cases (12 follow-up prompts total) examining value sources, opponent responses, missing information, and outcome bias with the same top pair.
 - **Explorer**: inspect Hero cards, a flop, made hands, draw-hit probability, board texture, and a simplified manual price experiment.
 
 ### Apply
 
 - Private heads-up friend rooms.
-- BYOK AI free play with configured OpenAI-compatible, Gemini, and other supported providers.
+- BYOK (Bring Your Own Key) AI free play with configured OpenAI-compatible, Gemini, and other supported providers.
 - Server-authoritative table state over FastAPI and WebSocket.
 
 Friend and AI games are free-play environments with no verified training score. AI and a single runout are not training judges.
@@ -50,16 +58,14 @@ Friend and AI games are free-play environments with no verified training score. 
 | Explorer outs / Rule of 2/4 | Conceptual aid | Draw-hit probability is not real equity versus a range and cannot independently judge Call/Fold |
 | Friend / BYOK AI | Free-play outcome and explanation | Does not override a math fact or become authoritative strategy scoring |
 
-See [llms-full.txt](frontend/poker_llm_web/public/llms-full.txt) for the complete machine-readable product boundary.
-
-Scenario Library has a versioned pack and tests in the repository. It is awaiting a public entry point.
+See [llms-full.txt](frontend/poker_llm_web/public/llms-full.txt) for the complete machine-readable product boundary. Scenario Library is now publicly accessible as the unified training entry at `/?training=scenario-library`.
 
 ## Architecture
 
 ```text
 Browser
 ├── Vue 3 + Vite + Vue Router
-├── Pinia + Element Plus + GSAP
+├── Pinia + Element Plus
 ├── Versioned training data / seed / localStorage
 └── HTTP + WebSocket
         │
@@ -73,8 +79,8 @@ FastAPI
 
 | Layer | Technology |
 |---|---|
-| Frontend | Vue 3, Vite, Vue Router, Pinia, Element Plus, GSAP |
-| Backend | Python, FastAPI, Pydantic, WebSocket, Uvicorn / Gunicorn |
+| Frontend | Vue 3, Vite, Vue Router, Pinia, Element Plus |
+| Backend | Python, FastAPI, Pydantic, WebSocket, Uvicorn (single worker: `--workers 1`) |
 | Training data | Versioned JavaScript snapshots, fixed math questions, localStorage |
 | Online state | FastAPI process memory; persistence across room deletion or restart is not guaranteed |
 | Frontend deployment | Vercel configuration with SPA routing, a static About entry, and indexing boundaries |
@@ -89,7 +95,10 @@ Poker/
 ├── docs/                         # API/WebSocket and architecture notes
 ├── archive/legacy_cli/           # Archived multi-AI CLI and prompt templates
 ├── poker_engine.py               # Poker engine shared by online play and the CLI
-├── requirements.txt              # Python runtime dependencies
+├── engine_info.py                # Core card/suit/stage definitions
+├── game_info.py                  # Table state data structures
+├── requirements.txt              # Python runtime dependencies for online/
+├── requirements-dev.txt          # Python test dependencies
 └── LICENSE                       # MIT License
 ```
 
@@ -131,11 +140,15 @@ python3 -m pip install -r requirements.txt
 ALLOWED_ORIGINS=http://localhost:5173 uvicorn online.app:app --reload --port 8000
 ```
 
-Windows PowerShell activation:
+Windows PowerShell activation and startup:
 
 ```powershell
 .venv\Scripts\Activate.ps1
+$env:ALLOWED_ORIGINS="http://localhost:5173"
+uvicorn online.app:app --reload --port 8000
 ```
+
+> Rooms and WebSocket connections live in FastAPI process memory, so production deployments must run a single worker (`--workers 1`). See [.env.example](.env.example) for all environment variables.
 
 Create `frontend/poker_llm_web/.env.local`:
 
@@ -161,8 +174,14 @@ Run inside `frontend/poker_llm_web`:
 | `npm run check` | Run the full frontend verification suite |
 | `npm run check:preflop-range` | Validate all 169 hands, frequencies, coordinates, actions, and explanations |
 | `npm run check:pot-odds` | Validate pot-odds formulas, EV boundaries, and the fixed catalog |
+| `npm run check:decision-learning` | Validate guided-case EV, single-condition changes, thresholds, and bilingual questions |
+| `npm run check:learning-review` | Validate skill isolation, legacy migration, weak-skill priority, and Bayesian updates |
+| `npm run check:decision-labs` | Validate card removal, bluff EV, bilingual options, paired sessions, and isolated mistake logs |
 | `npm run check:scenario-library` | Validate evidence, adapters, nodes, scheduling, and safe storage |
 | `npm run check:seo-geo` | Validate canonical URLs, JSON-LD, robots, sitemap, and machine knowledge |
+| `npm run generate:seo` | Regenerate `robots.txt` and `sitemap.xml` from shared metadata |
+
+`npm run check` runs every `scripts/check-*.mjs` check automatically (including `check-unified-training.mjs`).
 
 ## Python tests
 
@@ -183,12 +202,15 @@ python3 -m pytest
 
 ## API and protocol
 
-- HTTP / WebSocket contract: [docs/api-ws-contract.md](docs/api-ws-contract.md)
-- Online 1v1 architecture: [docs/online-1v1-architecture.md](docs/online-1v1-architecture.md)
+- HTTP / WebSocket contract (Traditional Chinese): [docs/api-ws-contract.md](docs/api-ws-contract.md)
+- Online 1v1 architecture (Traditional Chinese): [docs/online-1v1-architecture.md](docs/online-1v1-architecture.md)
+- Gameplay & cross-device audit log (Simplified Chinese): [docs/gameplay-audit-2026-10-04.md](docs/gameplay-audit-2026-10-04.md)
 - FastAPI entry: `online.app:app`
 - WebSocket: `/ws/rooms/{room_id}?token={player_token}`
 
 ## SEO / GEO
+
+(GEO: Generative Engine Optimization)
 
 - Canonical site: <https://www.205033.xyz/>
 - Method, evidence, and citation guide: <https://www.205033.xyz/about/>

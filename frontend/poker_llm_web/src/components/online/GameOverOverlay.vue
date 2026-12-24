@@ -290,7 +290,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['rematch', 'back-to-lobby', 'retry-review'])
+const emit = defineEmits(['rematch', 'back-to-lobby'])
 
 const rate = (count, total) => total > 0 ? `${Math.round(count / total * 100)}%` : '—'
 

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import os
-import uuid
+import secrets
 from typing import Dict, Optional, Tuple
 
 from online.game_session import GameSession
@@ -19,6 +19,10 @@ def _seconds_from_env(name: str, default: float) -> float:
     except (TypeError, ValueError):
         return default
     return value if value >= 0 else default
+
+
+class RoomCapacityError(RuntimeError):
+    """Raised when the server already holds the maximum number of rooms."""
 
 
 class RoomManager:
@@ -45,9 +49,18 @@ class RoomManager:
             else max(0.0, float(game_over_retention_seconds))
         )
         self._expiry_tasks: Dict[str, asyncio.Task] = {}
+        try:
+            configured_max = int(os.getenv("MAX_ROOMS", "500"))
+        except ValueError:
+            configured_max = 500
+        self.max_rooms = configured_max if configured_max > 0 else 500
 
     def create_room(self, mode: str, ai_config: Optional[Dict] = None) -> Tuple[str, GameSession]:
-        room_id = str(uuid.uuid4())[:8]
+        if len(self.rooms) >= self.max_rooms:
+            raise RoomCapacityError("MAX_ROOMS_REACHED")
+        room_id = secrets.token_urlsafe(9)
+        while room_id in self.rooms:
+            room_id = secrets.token_urlsafe(9)
         session = GameSession(
             room_id=room_id,
             mode=mode,

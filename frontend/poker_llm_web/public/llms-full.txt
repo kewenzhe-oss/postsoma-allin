@@ -8,7 +8,7 @@ Source repository: https://github.com/postsoma-2050/Poker
 
 Code license: MIT License. Consult the repository LICENSE for exact terms.
 
-Last reviewed: 2026-08-24
+Last reviewed: 2026-12-24
 
 ## 1. Product Identity
 
@@ -126,9 +126,9 @@ Explorer limitations:
 - Live-game sync keeps the table snapshot and the flop study separate. Use the flop board for draw examples and the live snapshot for the current pot and amount to call.
 - Current pot and to-call snapshots are not automatically treated as pot-before-bet or Villain-bet values.
 
-## 7. Scenario Library
+## 7. Scenario Library and Unified Training Hub
 
-The repository includes `scenario-01-hu-btn-first-in-100bb-v1` and a local verification script. The public app is awaiting a Scenario Library entry point.
+`scenario-01-hu-btn-first-in-100bb-v1` is exposed on the home screen (`/?training=scenario-library`) as the unified training foundation alongside the standalone drills (`range-updating-v1`, `combos-blockers-v1`, `pure-bluff-v1`, `board-changes-v1`, `position-spr-v1`, `betting-purpose`, and the Guided River Decision Case). A read-only cross-tool review bar aggregates due mistakes across all localStorage keys by five-question dimension (`Hand`, `Context`, `Range`, `Price`, `Risk`).
 
 The pack schedules canonical HU Button first-in hand classes without repeating the same Scenario ID within a session. It can mix fresh items, true mistake review, and mixed/boundary revisits with deterministic seed-based scheduling and transparent fallback diagnostics.
 
@@ -155,9 +155,11 @@ There is currently no account database for learning records.
 
 Browser storage may contain:
 
-- language preference;
-- recent preflop answers and review hand IDs;
-- recent Pot Odds answers and review question IDs;
+- language preference (`postsoma_locale_v1`);
+- recent preflop answers and review hand IDs (`postsoma_preflop_training_v1`);
+- recent Pot Odds answers and per-skill review IDs (`postsoma_pot_odds_training_v1`);
+- Scenario Library observations (`postsoma_scenario_library_v1`);
+- Range Updating and Decision Lab mistake/answer logs (`postsoma_range_updating_v1`, `postsoma_combos-blockers-v1`, `postsoma_pure-bluff-v1`, `postsoma_board-changes-v1`, `postsoma_position-spr-v1`);
 - lobby display names;
 - room session identifiers and player tokens in sessionStorage;
 - BYOK provider settings without the API key.
@@ -179,14 +181,13 @@ Frontend:
 - Vue Router
 - Pinia
 - Element Plus
-- GSAP
 
 Backend:
 
 - Python
 - FastAPI
 - WebSocket
-- Uvicorn / Gunicorn
+- Uvicorn (single-worker in-memory room state: `--workers 1`)
 - OpenAI-compatible and Gemini provider adapters for BYOK free play
 
 Deployment observed for the public frontend: Vercel.

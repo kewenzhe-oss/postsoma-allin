@@ -58,7 +58,7 @@
       />
 
       <!-- ── Dev Tools (Hidden by default, Layer 5) ── -->
-      <DebugPanel class="debug-overlay" v-if="showDebug" />
+      <DebugPanel class="debug-overlay" v-if="isDev && showDebug" />
     </div>
 
     <!-- ── State Overlays (Layer 10) ── -->
@@ -66,16 +66,13 @@
       :perceptualState="perceptualState"
       @rematch="handleRematch"
       @back-to-lobby="handleBackToLobby"
-      @retry-review="onlineStore.retryMatchReview()"
     />
 
-    <!-- Teleportable Tactical Tool Modal -->
-    <RangeViewerModal v-model="showDecisionGuide" />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch, defineAsyncComponent } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { useOnlineStore, describeOnlineError } from '@/stores/online'
 import { useAIInteraction } from '@/composables/useAIInteraction'
@@ -88,8 +85,6 @@ import ActionPanel from '@/components/room/ActionPanel.vue'
 import HandResultCenter from '@/components/online/HandResultCenter.vue'
 import SidePanel from '@/components/room/SidePanel.vue'
 import RoomStateOverlay from '@/components/room/RoomStateOverlay.vue'
-import DebugPanel from '@/components/online/DebugPanel.vue'
-import RangeViewerModal from '@/components/tools/RangeViewerModal.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -98,8 +93,12 @@ const { perceptualState, latestAIAction, submitHeroAction } = useAIInteraction(o
 
 const turnKey = computed(() => `${onlineStore.activeHand?.hand_number ?? ''}:${onlineStore.publicState?.stage}:${onlineStore.publicState?.current_turn_player_id}`)
 
-const showDebug = ref(false) // Toggleable via hotkey or settings later
-const showDecisionGuide = ref(false)
+// The debug panel is a development aid: it is not bundled into production builds.
+const isDev = import.meta.env.DEV
+const DebugPanel = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('@/components/online/DebugPanel.vue'))
+  : null
+const showDebug = ref(false) // Toggleable via Ctrl+Shift+D in development
 const sizingOpen = ref(false)
 const historyOpen = ref(false)
 const historyPanel = ref(null)
@@ -129,8 +128,7 @@ const errorBannerText = computed(() => (
 ))
 const shortcutsEnabled = computed(() => (
   perceptualState.value === 'player_turn' &&
-  !historyOpen.value &&
-  !showDecisionGuide.value
+  !historyOpen.value
 ))
 const betweenHandsCopy = computed(() => {
   const status = onlineStore.publicState?.game_status
@@ -194,13 +192,6 @@ function syncRoomSession(targetRoomId) {
 onMounted(() => {
   syncRoomSession(String(route.params.id || ''))
 
-  // Dynamic SEO exclusion: mark transient room page as noindex
-  const meta = document.createElement('meta')
-  meta.name = 'robots'
-  meta.content = 'noindex, nofollow'
-  meta.id = 'room-noindex-meta'
-  document.head.appendChild(meta)
-
   // Example: Hotkey to toggle debug view (Ctrl+Shift+D)
   window.addEventListener('keydown', handleKeydown)
 })
@@ -223,12 +214,6 @@ watch(() => route.params.id, (nextId) => {
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
   cleanupRoomState()
-
-  // Clean up the dynamic noindex meta tag
-  const meta = document.getElementById('room-noindex-meta')
-  if (meta) {
-    meta.remove()
-  }
 })
 
 onBeforeRouteLeave(async () => {

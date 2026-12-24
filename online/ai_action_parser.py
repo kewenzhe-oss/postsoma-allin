@@ -93,12 +93,19 @@ def _try_json_parse(
     available_actions: List[Dict[str, Any]],
 ) -> Optional[ParseResult]:
     """Attempt to extract and parse a JSON object from the response."""
-    m = re.search(r'\{[^{}]*\}', text, re.DOTALL)
-    if not m:
-        return None
-    try:
-        obj = json.loads(m.group())
-    except (json.JSONDecodeError, ValueError):
+    obj = None
+    decoder = json.JSONDecoder()
+    pos = text.find('{')
+    while pos != -1:
+        try:
+            candidate, _ = decoder.raw_decode(text[pos:])
+        except ValueError:
+            candidate = None
+        if isinstance(candidate, dict) and "action" in candidate:
+            obj = candidate
+            break
+        pos = text.find('{', pos + 1)
+    if obj is None:
         return None
 
     raw_action = str(obj.get("action", "")).upper().strip()
@@ -170,7 +177,8 @@ def _try_anchored_parse(
     """
     lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
     anchor_pattern = re.compile(
-        r'(?:DECISION|ACTION|FINAL\s+ACTION|CHOICE|MY\s+MOVE)\s*[:：\-]\s*[*`_]*([A-Za-z_\-]+(?:\s+[A-Za-z_\-]+)?)[*`_]*(?:\s+[*`_]*\$?(\d+)[*`_]*)?',
+        r'(?:DECISION|ACTION|FINAL\s+ACTION|CHOICE|MY\s+MOVE)\s*[:：\-]\s*[*`_]*'
+        r'(ALL[-_ ]?IN|RAISE|BET|CALL|CHECK|FOLD)\b[*`_]*(?:\s+to)?(?:\s+[*`_]*\$?(\d+)[*`_]*)?',
         re.IGNORECASE
     )
 
@@ -186,7 +194,7 @@ def _try_anchored_parse(
                     raw_amt = m.group(2)
                     if raw_amt:
                         amount = int(raw_amt)
-                    amount = _clamp_raise(amount, available_actions)
+                    amount = _validate_raise_bounds(amount, available_actions)
                 reason, tags = _extract_reason_and_tags(lines, line_idx)
                 return ParseResult(
                     action=normalized,
@@ -237,7 +245,7 @@ def _try_last_line_parse(
                     raw_amt = m.group(2)
                     if raw_amt:
                         amount = int(raw_amt)
-                    amount = _clamp_raise(amount, available_actions)
+                    amount = _validate_raise_bounds(amount, available_actions)
                 reason, tags = _extract_reason_and_tags(lines, idx)
                 return ParseResult(
                     action=normalized,
@@ -282,11 +290,11 @@ def _parse_amount(
         amount = int(raw_amount)
     except (ValueError, TypeError):
         return None
-    return _clamp_raise(amount, available_actions)
+    return _validate_raise_bounds(amount, available_actions)
 
 
-def _clamp_raise(amount: Optional[int], available_actions: List[Dict[str, Any]]) -> Optional[int]:
-    """Clamp a raise amount to [min_amount, max_amount] from available_actions."""
+def _validate_raise_bounds(amount: Optional[int], available_actions: List[Dict[str, Any]]) -> Optional[int]:
+    """Return the amount if it is within [min_amount, max_amount], else None (never silently adjusts)."""
     if amount is None:
         return None
     for a in available_actions:

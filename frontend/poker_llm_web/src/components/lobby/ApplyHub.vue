@@ -14,7 +14,6 @@
 
     <ModeSelector
       compact
-      show-quick-practice
       :heading-level="5"
       @select-mode="handleModeSelection"
     />

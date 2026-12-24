@@ -146,30 +146,10 @@ usePageSeo(pageSeo)
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
 }
 
-.el-notification {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
-}
 
-/* 优化弹窗样式 */
-.el-dialog {
-  border-radius: 1rem !important;
-  overflow: hidden;
-}
 
-.el-dialog__header {
-  padding: 1.5rem !important;
-  border-bottom: 1px solid #f0f0f0;
-}
 
-.el-dialog__body {
-  padding: 1.5rem !important;
-}
 
-/* 优化标签样式 */
-.el-tag {
-  border-radius: 0.375rem !important;
-  font-weight: 500;
-}
 
 /* 优化滑块样式 */
 .el-slider__runway {
@@ -193,18 +173,6 @@ usePageSeo(pageSeo)
   font-weight: 500 !important;
 }
 
-/* 优化上传组件样式 */
-.el-upload-dragger {
-  border-radius: 1rem !important;
-}
 
-/* 优化空状态样式 */
-.el-empty {
-  padding: 2rem !important;
-}
 
-/* 优化结果页样式 */
-.el-result {
-  padding: 2rem !important;
-}
 </style>

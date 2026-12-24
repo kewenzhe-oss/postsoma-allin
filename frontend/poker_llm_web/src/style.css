@@ -464,14 +464,7 @@ input, textarea, select {
   box-shadow: var(--shadow-md);
 }
 
-.el-card {
-  border-radius: var(--radius-lg) !important;
-  box-shadow: var(--shadow-sm) !important;
-}
 
-.el-card:hover {
-  box-shadow: var(--shadow-md) !important;
-}
 
 /* 响应式 */
 @media (max-width: 768px) {
@@ -506,8 +499,7 @@ input, textarea, select {
     transition-duration: 0.01ms !important;
   }
 
-  .el-button:hover,
-  .el-card:hover {
+  .el-button:hover {
     transform: none;
   }
 }

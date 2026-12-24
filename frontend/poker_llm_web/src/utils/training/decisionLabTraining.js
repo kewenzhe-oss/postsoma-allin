@@ -1,26 +1,21 @@
 import { variedSelection } from './sessionVariation.js'
+import { createMistakeLog } from './drillStorage.js'
 import { DECISION_LABS } from '../../training/drills/decision-labs-v1.js'
-export function loadLabState(kind) {
+const labSteps = (lab) => lab.lessons.flatMap(lesson => lesson.steps)
+const labLogs = {}
+const labLog = (kind) => {
   const lab = DECISION_LABS[kind]
-  const empty = { version:lab.version, mistakes:[], answers:[] }
-  try {
-    if(typeof localStorage==='undefined') return empty
-    const saved=JSON.parse(localStorage.getItem(`postsoma_${lab.version}`)||'null')
-    if(saved?.version!==lab.version||!Array.isArray(saved.mistakes)||!Array.isArray(saved.answers)) return empty
-    const ids=new Set(lab.lessons.flatMap(lesson=>lesson.steps.map(step=>step.id)))
-    return { version:lab.version, mistakes:[...new Set(saved.mistakes.filter(id=>ids.has(id)))], answers:saved.answers.filter(answer=>ids.has(answer?.id)).slice(0,80) }
-  } catch { return empty }
+  return labLogs[kind] ??= createMistakeLog({
+    storageKey: `postsoma_${lab.version}`,
+    version: lab.version,
+    knownIds: () => new Set(labSteps(lab).map(step => step.id))
+  })
 }
-export function recordLabAnswer(kind, {id,selectedId}) {
-  const lab=DECISION_LABS[kind]
-  const question=lab.lessons.flatMap(lesson=>lesson.steps).find(step=>step.id===id)
-  if(!question?.options.some(option=>option.id===selectedId)) throw new Error('Invalid lab answer')
-  const state=loadLabState(kind), mistakes=new Set(state.mistakes)
-  const isCorrect=selectedId===question.correctId
-  if(isCorrect) mistakes.delete(id); else mistakes.add(id)
-  const next={...state,mistakes:[...mistakes],answers:[{id,selectedId,isCorrect,answeredAt:new Date().toISOString()},...state.answers].slice(0,80)}
-  try { if(typeof localStorage!=='undefined') localStorage.setItem(`postsoma_${lab.version}`,JSON.stringify(next)) } catch { /* Remains usable with blocked storage. */ }
-  return next
+export const loadLabState = (kind) => labLog(kind).load()
+export function recordLabAnswer(kind, { id, selectedId }) {
+  const question = labSteps(DECISION_LABS[kind]).find(step => step.id === id)
+  if (!question?.options.some(option => option.id === selectedId)) throw new Error('Invalid lab answer')
+  return labLog(kind).record({ id, selectedId, isCorrect: selectedId === question.correctId })
 }
 export function createLabSession(kind, seed, mistakes=null, previousIds=[]) {
   const lab=DECISION_LABS[kind]

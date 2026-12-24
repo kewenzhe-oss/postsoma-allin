@@ -119,9 +119,6 @@ class OpponentModelTracker:
             self._check_count += 1
         elif action_upper == "FOLD":
             self._fold_count += 1
-            if self._last_ai_raised_this_hand:
-                self._fold_to_raise_count += 1
-                self._last_ai_raised_this_hand = False
         elif action_upper in ("ALL_IN", "ALL-IN"):
             self._all_in_count += 1
 
@@ -162,7 +159,9 @@ class OpponentModelTracker:
                     if opp_sd:
                         opp_hand_name = str(opp_sd.get("hand_name") or opp_sd.get("hand_description") or "").lower()
                 is_air = "high card" in opp_hand_name or "高牌" in opp_hand_name
-                if is_air or (self._postflop_aggressive_this_hand and not opp_won_exclusively and self.player_id not in winner_ids):
+                # Only a genuinely unimproved hand counts as a bluff. Losing a
+                # value bet to a better hand is not evidence of bluffing.
+                if is_air:
                     self._bluff_showdown_count += 1
 
     def add_note(self, note: str):

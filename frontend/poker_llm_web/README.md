@@ -44,8 +44,12 @@ VITE_API_URL=http://localhost:8000
 | `npm run build` | Generate SEO assets, build production files, generate `/about/` HTML |
 | `npm run preview` | Preview `dist/` locally |
 | `npm run generate:seo` | Regenerate `robots.txt` and `sitemap.xml` from shared metadata |
-| `npm run check:preflop-range` | Validate the 169-hand snapshot and Reference parity |
-| `npm run check:pot-odds` | Validate fixed formulas and question catalog |
+| `npm run check` | Run all `scripts/check-*.mjs` verification scripts |
+| `npm run check:preflop-range` | Validate the 169-hand snapshot and Explorer math |
+| `npm run check:pot-odds` | Validate fixed formulas and the 32-question catalog |
+| `npm run check:decision-learning` | Validate guided river case EV, thresholds, and bilingual follow-ups |
+| `npm run check:learning-review` | Validate skill isolation, legacy migration, weak-skill priority, and storage safety |
+| `npm run check:decision-labs` | Validate combos, bluff EV, board changes, SPR/position labs, and isolated logs |
 | `npm run check:scenario-library` | Validate Scenario evidence, transitions, scheduling, and storage |
 | `npm run check:seo-geo` | Validate SEO/GEO source assets; add `-- --dist` after a build |
 
@@ -71,7 +75,7 @@ public/
 ## Data boundaries
 
 - `hu-btn-rfi-100bb-v1 / baseline-v1` is an internal HU Button first-in reference, not Solver/GTO truth.
-- `pot-odds-v1` uses fixed math; Hero equity is a stated exercise assumption.
+- `pot-odds-catalog-v2` (32 questions, backward compatible with `pot-odds-v1`) uses fixed math; Hero equity is a stated exercise assumption.
 - Explorer draw-hit probability is not real equity against a Villain range.
 - Friend and BYOK AI modes are free play with no verified training score.
 - Existing training and Scenario localStorage keys are versioned and must remain backward compatible.

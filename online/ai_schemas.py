@@ -56,21 +56,6 @@ class AIDecision:
     fallback_reason: Optional[str] = None
 
 
-# ── ai_thought WebSocket broadcast payload ───────────────────────────────────
-
-@dataclass
-class AIThoughtEvent:
-    hand_number: int
-    stage: str
-    ai_player_id: str
-    thought_summary: str               # short, player-facing sentence
-    confidence: float
-    confidence_reported: bool = False
-    strategy_tags: List[str] = field(default_factory=list)
-    parse_status: str = "ok"           # lets frontend show "(fallback)" badge if needed
-    room_id: str = ""
-
-
 # ── Session-level opponent model ─────────────────────────────────────────────
 
 @dataclass

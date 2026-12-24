@@ -475,9 +475,9 @@ for (const [code, reason, expected] of [
   }))
   const modernAction = store.activeHand.streets[0].actions.at(-1)
   assert.equal(modernAction.raiseTo, 100)
-  assert.ok(modernAction.text.includes('raises to'))
-  assert.ok(modernAction.text.includes('>100<'))
-  assert.ok(!modernAction.text.includes('>60<'))
+  assert.equal(modernAction.verb, 'raise_to')
+  assert.equal(modernAction.amount, 100)
+  assert.equal(typeof modernAction.text, 'undefined', 'history entries are data, not HTML strings')
   assert.equal(store.rawEventLog.at(-1).payload.raise_to, 100)
   assert.equal(store.publicState.players[0].chips, 990)
 
@@ -490,11 +490,36 @@ for (const [code, reason, expected] of [
   }))
   const legacyAction = store.activeHand.streets[0].actions.at(-1)
   assert.equal(legacyAction.raiseTo, null)
-  assert.ok(legacyAction.text.includes('raises <span'))
-  assert.ok(!legacyAction.text.includes('raises to'))
-  assert.ok(legacyAction.text.includes('>60<'))
-  assert.ok(!legacyAction.text.includes('>100<'))
+  assert.equal(legacyAction.verb, 'raise')
+  assert.equal(legacyAction.amount, 60)
   assert.equal(store.publicState.players[0].chips, 990)
+}
+
+// ── 9b. Hand history never carries markup from player-controlled text ────────
+{
+  const store = freshStore()
+  store.roomId = 'room-xss'
+  store.playerId = 'hero'
+  store.playerToken = 'token-xss'
+  store.connectWebSocket()
+  const ws = FakeWebSocket.instances.at(-1)
+  ws.open()
+  ws.message(stateSync())
+  ws.message(engineEvent(1, 'hand_started', { hand_number: 1, dealer_player_id: 'hero' }))
+  const payload = '<img src=x onerror=alert(1)>'
+  ws.message(engineEvent(2, 'hand_finished', {
+    hand_number: 1,
+    ended_by: 'showdown',
+    winners: [{ player_id: 'villain', display_name: payload, amount: 40 }],
+    showdown_info: { winning_reason: `${payload} wins`, winning_cards: ['♠A'] }
+  }))
+  const result = store.archivedHands[0].result_summary
+  assert.equal(result.kind, 'result')
+  assert.equal(result.winners[0].name, payload, 'names are kept verbatim as text')
+  const rendered = JSON.stringify(store.archivedHands[0])
+  assert.ok(!/"text":"[^"]*</.test(rendered), 'no HTML string fields in stored history')
+  const panelSource = await readFile(resolve(rootDir, 'src/components/online/HandHistoryPanel.vue'), 'utf8')
+  assert.ok(!panelSource.includes('v-html'), 'HandHistoryPanel must not use v-html')
 }
 
 // ── 10. Next-hand and review commands surface connection failures ─────────────
@@ -639,8 +664,8 @@ assert.equal((roomSource.match(/connectWebSocket\(/g) || []).length, 1)
 assert.ok(roomSource.includes('latestAIAction.value.raiseTo'))
 assert.ok(roomSource.includes("RAISE: raiseHasTarget ? '加注至' : '加注'"))
 assert.ok(roomSource.includes("raiseHasTarget ? 'Raised to' : 'Raised'"))
-assert.ok(storeSource.includes('raises to <span class="log-pot">${raiseTo}</span>'))
-assert.ok(storeSource.includes('raises <span class="log-pot">${amt}</span>'))
+assert.ok(storeSource.includes("verb: 'raise_to'"))
+assert.ok(storeSource.includes("verb: 'raise'"))
 
 // Overlay: terminal room close + localized errors, no legacy 'AI' substring check.
 assert.ok(overlaySource.includes('onlineStore.roomClosed'))

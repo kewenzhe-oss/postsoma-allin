@@ -3,7 +3,7 @@ from engine_info import Action, Player, GameStage, Suit
 from poker_engine import PokerTable, HandRank
 from online.schemas import (
     Seat, PublicPlayerState, PrivatePlayerState, PublicGameState,
-    PrivateGameState, AvailableAction, EngineEvent, ActionRequest, ActionResult
+    PrivateGameState, AvailableAction, EngineEvent, ActionResult
 )
 
 # Map frontend action strings to engine Action enum values
@@ -30,7 +30,7 @@ class OnlinePokerEngineAdapter:
         big_blind: int = 10,
         initial_chips: int = 1000,
     ):
-        self.table = PokerTable(small_blind=small_blind, big_blind=big_blind, max_players=2)
+        self.table = PokerTable(small_blind=small_blind, big_blind=big_blind, max_players=2, record_game_log=False)
         self.initial_chips = initial_chips
         self.seats: List[Seat] = []
         self._seq = 0
@@ -362,17 +362,6 @@ class OnlinePokerEngineAdapter:
             HandRank.ROYAL_FLUSH: "皇家同花顺",
         }
 
-        def card_to_code(card):
-            suit_char = {
-                Suit.SPADE: "S",
-                Suit.HEART: "H",
-                Suit.CLUB: "C",
-                Suit.DIAMOND: "D"
-            }[card.suit]
-            rank_map = {11: 'J', 12: 'Q', 13: 'K', 14: 'A'}
-            rank_char = rank_map.get(card.value, str(card.value))
-            return f"{rank_char}{suit_char}"
-
         players_list = []
         for p in self.table.players:
             if not p.folded:
@@ -463,9 +452,6 @@ class OnlinePokerEngineAdapter:
                     "amount": wi.amount
                 })
 
-        winner_names = [w["display_name"] for w in winners_payload]
-        winners_str = " and ".join(winner_names)
-
         events.append(self._add_event("hand_finished", {
             "hand_number": hand_number,
             "awarded_pot": getattr(self.table, "last_settlement", {}).get("contested_pot", pot_to_award),
@@ -531,7 +517,7 @@ class OnlinePokerEngineAdapter:
                 (s.display_name for s in self.seats if s.player_id == player_id),
                 player_id
             ),
-            "action": action.upper(),
+            "action": action_enum.name,
             "amount": actual_amount,
             "bet_in_round": player.bet_in_round,
             "previous_bet": previous_bet,

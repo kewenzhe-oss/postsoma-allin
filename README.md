@@ -35,16 +35,19 @@ POSTSOMA · ALLIN 是一个开源的扑克决策思考工具。它通过 **Hand 
 - **价格题库**：32 道冻结数学题，每轮按概念组合抽取 8 道；覆盖原有尺度、小下注、超池下注、收支平衡和门槛附近判断。原有 8 题与复习记录保持兼容。
 - 范围与价格练习增加关键理由和单条件变化追问；完成后揭示完整复盘。价格练习逐项保存底池、门槛、权益比较、理由与条件变化错误，支持专项和薄弱能力优先复习；追问不计入原有行动成绩。翻前参考练习也保存理由与条件变化错误，不会被行动选对清除。
 - **范围更新练习**：12 道内部冻结题设，每轮 6 题，覆盖加注、跟注与过牌；依据组合数和给定行动频率更新相对权重，支持本地错题复习，不构成对真实对手的策略预测。
-- **组合与阻断牌**：12 道已知牌移除与冻结范围占比题，每轮三个案例及条件变化，共 6 题；组合通过牌堆枚举验证，不以 blocker 单独裁定行动。
+- **组合与阻断牌**：12 道已知牌移除与冻结范围占比题，每轮三个案例及条件变化，共 6 题；组合通过牌堆枚举验证，不以 blocker 单独裁定行动，独立保存本地作答与错题。
 - **牌面变化练习**：12 道转牌成牌判断题，每轮 6 题；保持手牌与翻牌不变，只替换转牌，覆盖同花、顺子、牌面配对、高张与空白牌。牌型使用现有 evaluator 验证，支持独立错题记录，不提供未经核验的下注频率。
-- **主动下注价格**：12 道零摊牌权益的河牌数学题，每轮 6 题；区分诈唬保本弃牌率与跟注权益门槛，比较弃牌率变化后的下注 EV。两项工具分别保存本地作答和错题。
+- **主动下注价格**：12 道零摊牌权益的河牌数学题，每轮 6 题；区分诈唬保本弃牌率与跟注权益门槛，比较弃牌率变化后的下注 EV，独立保存本地作答与错题。
 - **Explorer**：观察 Hero Hand、Flop、成牌、听牌命中概率、牌面纹理与简化价格实验。
-- **下注目的与相对牌力**：同一手顶对面对三个假设范围，六问串联价值来源、过牌收益、信息缺口与五问回顾；仅在当前案例内作答，不新增持久化记录。
+- **下注目的与相对牌力**：同一手顶对面对三个假设范围，每个固定案例共 4 个追问（3 个案例共 12 个追问），串联相对牌力、反应变化、信息缺口与结果回顾；仅在当前案例内作答，不新增持久化记录。
+- **位置、SPR 与权益实现练习**：12 道题，每轮 1 个 SPR（Stack-to-Pot Ratio，筹码底池比）案例与 2 个行动路径案例，均附条件变化；按较小剩余筹码计算 SPR，按明示分支概率计算过牌路径 EV（Expected Value，期望值），支持独立错题复习。冻结教学模型不代表真实对手行为或最优策略。
+- **情境库（统一底座 · `scenario-library-v1`）**：已公开接入首页 `/?training=scenario-library`，与各独立练习共享五问维度标签与跨工具薄弱项续练汇总条；每个情境包含翻前范围节点（`L3_versioned_training_baseline`）与独立价格桥接节点（`L1_math_fact`）。
+- 新一轮价格、翻前、范围更新和决策练习优先选择上一轮未出现的题目；仅传递当前组件内的上一轮列表，不新增存储。数学练习保留同一公式是有意的；案例数量不等于独立概念数量。
 
 ### Apply · 应用五问
 
 - 私人 Heads-up 好友房间。
-- BYOK AI 自由对局，支持 OpenAI-compatible、Gemini 等已配置 provider。
+- BYOK（Bring Your Own Key，自带密钥）AI 自由对局，支持 OpenAI-compatible、Gemini 等已配置 provider。
 - FastAPI + WebSocket 的服务端权威牌桌状态。
 
 好友或 AI 对局属于自由应用环境，不提供已验证训练评分；AI 和一次 runout 都不是训练裁判。
@@ -58,16 +61,14 @@ POSTSOMA · ALLIN 是一个开源的扑克决策思考工具。它通过 **Hand 
 | Explorer 的 outs / Rule of 2/4 | 概念提示 | 听牌命中概率不等于对对手范围的真实 equity，不能单独裁定 Call/Fold |
 | Friend / BYOK AI | 自由对局结果与解释 | 不覆盖数学事实，也不构成权威策略评分 |
 
-更完整的机器可读说明见 [llms-full.txt](frontend/poker_llm_web/public/llms-full.txt)。
-
-Scenario Library 的版本化题包和校验脚本已纳入仓库，公开入口尚待上线。
+更完整的机器可读说明见 [llms-full.txt](frontend/poker_llm_web/public/llms-full.txt)。情境库（Scenario Library）已作为首页统一训练底座开放入口。
 
 ## 技术架构
 
 ```text
 Browser
 ├── Vue 3 + Vite + Vue Router
-├── Pinia + Element Plus + GSAP
+├── Pinia + Element Plus
 ├── 固定训练数据 / seed / localStorage
 └── HTTP + WebSocket
         │
@@ -81,8 +82,8 @@ FastAPI
 
 | 层 | 技术 |
 |---|---|
-| Frontend | Vue 3、Vite、Vue Router、Pinia、Element Plus、GSAP |
-| Backend | Python、FastAPI、Pydantic、WebSocket、Uvicorn / Gunicorn |
+| Frontend | Vue 3、Vite、Vue Router、Pinia、Element Plus |
+| Backend | Python、FastAPI、Pydantic、WebSocket、Uvicorn（单 worker：`--workers 1`） |
 | Training data | 版本化 JavaScript snapshot、固定数学题、localStorage |
 | Online state | FastAPI 进程内存；房间销毁或服务重启后不保证保留 |
 | Frontend deployment | Vercel 配置已包含 SPA、About 静态入口与索引边界 |
@@ -97,7 +98,10 @@ Poker/
 ├── docs/                         # API / WebSocket 与架构说明
 ├── archive/legacy_cli/           # 已归档的多 AI CLI 和提示词模板
 ├── poker_engine.py               # 在线对局与旧 CLI 共用的扑克引擎
-├── requirements.txt              # Python 运行依赖
+├── engine_info.py                # 基础牌面/花色/阶段数据定义
+├── game_info.py                  # 牌局状态数据结构
+├── requirements.txt              # 在线后端 Python 运行依赖
+├── requirements-dev.txt          # Python 测试依赖
 └── LICENSE                       # MIT License
 ```
 
@@ -139,11 +143,15 @@ python3 -m pip install -r requirements.txt
 ALLOWED_ORIGINS=http://localhost:5173 uvicorn online.app:app --reload --port 8000
 ```
 
-Windows PowerShell 激活虚拟环境：
+Windows PowerShell 激活虚拟环境并启动：
 
 ```powershell
 .venv\Scripts\Activate.ps1
+$env:ALLOWED_ORIGINS="http://localhost:5173"
+uvicorn online.app:app --reload --port 8000
 ```
+
+> 房间与连接保存在 FastAPI 进程内存中，生产环境必须以单 worker 运行（`--workers 1`）。完整环境变量见 [.env.example](.env.example)。
 
 然后在 `frontend/poker_llm_web/.env.local` 中指定后端：
 
@@ -174,6 +182,9 @@ VITE_API_URL=http://localhost:8000
 | `npm run check:decision-labs` | 校验已知牌组合、诈唬 EV、双语选项、案例配对及独立错题记录 |
 | `npm run check:scenario-library` | 校验证据、adapter、节点、调度与安全 storage |
 | `npm run check:seo-geo` | 校验 canonical、JSON-LD、robots、sitemap 与机器知识文件 |
+| `npm run generate:seo` | 重新生成 `robots.txt` 与 `sitemap.xml` |
+
+`npm run check` 会自动运行 `scripts/check-*.mjs` 下的全部自检脚本（含新增的 `check-unified-training.mjs`）。
 
 ## Python 测试
 
@@ -194,12 +205,15 @@ python3 -m pytest
 
 ## API 与协议
 
-- HTTP / WebSocket 契约：[docs/api-ws-contract.md](docs/api-ws-contract.md)
-- 在线 1v1 架构说明：[docs/online-1v1-architecture.md](docs/online-1v1-architecture.md)
+- HTTP / WebSocket 契约（繁体中文）：[docs/api-ws-contract.md](docs/api-ws-contract.md)
+- 在线 1v1 架构说明（繁体中文）：[docs/online-1v1-architecture.md](docs/online-1v1-architecture.md)
+- 游戏逻辑与跨端交互检查记录：[docs/gameplay-audit-2026-10-04.md](docs/gameplay-audit-2026-10-04.md)
 - FastAPI 入口：`online.app:app`
 - WebSocket：`/ws/rooms/{room_id}?token={player_token}`
 
 ## SEO / GEO
+
+（GEO：Generative Engine Optimization，生成式引擎优化）
 
 - 正式域名：<https://www.205033.xyz/>
 - 方法、证据与引用指南：<https://www.205033.xyz/about/>
@@ -216,11 +230,3 @@ python3 -m pytest
 ## License
 
 项目代码采用 [MIT License](LICENSE)。扑克训练内容、第三方 provider 与外部服务仍受各自条款和适用法律约束。
-
-- **位置、SPR 与权益实现练习**：12 道题，每轮 1 个 SPR 案例与 2 个行动路径案例，均附条件变化；按较小剩余筹码计算 SPR，按明示分支概率计算过牌路径 EV，支持独立错题复习。冻结教学模型不代表真实对手行为或最优策略。
-
-### 轻量案例与轮次变化
-
-- 下注目的包含三个固定引导案例，共 12 个追问：相对牌力、反应变化、信息不足与结果回顾；切换案例探索不同结论，重练用于回看原推理。
-- 新一轮价格、翻前、范围更新和决策练习优先选择上一轮未出现的题目；仅传递当前组件内的上一轮列表，不新增存储。SPR 的类别池较小，维持概念覆盖时仍可能部分重叠。
-- 数学练习保留同一公式是有意的；案例数量不等于独立概念数量。

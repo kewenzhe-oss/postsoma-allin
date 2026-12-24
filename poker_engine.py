@@ -2,6 +2,7 @@
 # 德州扑克游戏引擎
 
 import random
+import secrets
 import json
 import os
 import itertools
@@ -25,10 +26,18 @@ class HandRank(Enum):
     ROYAL_FLUSH = 10  # 皇家同花顺
 
 
+class _DiscardLog(list):
+    """game_log stand-in for long-lived online rooms: records nothing."""
+
+    def append(self, item):
+        pass
+
+
 class PokerTable:
     """德州扑克牌桌类"""
 
-    def __init__(self, small_blind: int = 5, big_blind: int = 10, max_players: int = 10):
+    def __init__(self, small_blind: int = 5, big_blind: int = 10, max_players: int = 10,
+                 record_game_log: bool = True):
         self.players: List[Player] = []
         self.deck: List[Card] = []
         self.community_cards: List[Card] = []
@@ -44,7 +53,8 @@ class PokerTable:
         self.stage = GameStage.PREFLOP  # 当前游戏阶段
         self.hand_number = 0  # 当前是第几手牌
         self.action_history: List[GameAction] = []  # 行动历史
-        self.game_log: List[Dict[str, Any]] = []  # 游戏日志
+        self.record_game_log = record_game_log
+        self.game_log: List[Dict[str, Any]] = [] if record_game_log else _DiscardLog()  # 游戏日志
         self.game_result_log: Dict[int, GameResult] = {}
         self.last_awarded_pot = 0  # 记录最近一次结算的奖池额度
 
@@ -69,7 +79,7 @@ class PokerTable:
         for suit in Suit:
             for value in range(2, 15):  # 2-14 (2-A)
                 self.deck.append(Card(suit, value))
-        random.shuffle(self.deck)
+        secrets.SystemRandom().shuffle(self.deck)
 
     def deal_hole_cards(self):
         """发放底牌给每个玩家"""
@@ -92,7 +102,11 @@ class PokerTable:
         if len(active_players) == 2:
             # 1v1 Heads-Up 规则：庄家 (dealer_position) 为小盲 SB，非庄家为大盲 BB
             sb_pos = self.dealer_position
-            bb_pos = (self.dealer_position + 1) % len(self.players)
+            while not self.players[sb_pos].is_active:
+                sb_pos = (sb_pos + 1) % len(self.players)
+            bb_pos = (sb_pos + 1) % len(self.players)
+            while not self.players[bb_pos].is_active:
+                bb_pos = (bb_pos + 1) % len(self.players)
             first_actor_pos = sb_pos  # 翻前小盲/庄家先行动
         else:
             # 多人桌规则：从庄家后开始找 SB 和 BB
@@ -295,9 +309,13 @@ class PokerTable:
             return True
 
         # 检查是否所有未弃牌且未全押的玩家都已经行动过
-        current_hand_actions = [action for action in self.action_history if
-                                action.hand_number == self.hand_number and action.stage == self.stage
-                                and action.action not in (Action.SMALL_BLIND, Action.BIG_BLIND)]
+        current_hand_actions = []
+        for action in reversed(self.action_history):
+            if action.hand_number < self.hand_number:
+                break  # history is chronological; earlier hands cannot matter
+            if (action.hand_number == self.hand_number and action.stage == self.stage
+                    and action.action not in (Action.SMALL_BLIND, Action.BIG_BLIND)):
+                current_hand_actions.append(action)
         acted_players = set(action.player_name for action in current_hand_actions)
         
         for player in non_all_in_players:
@@ -946,6 +964,8 @@ class PokerTable:
                 if self.players[current_pos].is_active:
                     self.dealer_position = current_pos
                     break
+        if not self.record_game_log:
+            self.action_history.clear()  # online rooms only need the current hand
         self.hand_number += 1
 
         # 重置牌桌状态

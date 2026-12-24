@@ -1,6 +1,6 @@
 # Online 1v1 & BYOK AI Poker Architecture
 
-本文記錄線上模式的原始設計。現行 HTTP、WebSocket 訊息和房間生命週期請見 [線上對局協議](api-ws-contract.md)。
+> **歷史歸檔說明**：本文件第 1–4 節與第 6 節記錄的是從舊版 CLI（現已移至 `archive/legacy_cli/`）遷移至線上模式時的**原始設計 RFC**。現行 HTTP、WebSocket 訊息、事件名稱與房間生命週期請一律以 [線上對局協議](api-ws-contract.md) 為準；第 5 節反映現行生產安全與單 worker 部署要求。
 
 ## 1. 現有 Module 分析
 
@@ -79,8 +79,11 @@
     *   所有狀態 (底池、籌碼、目前是誰的回合) 必須由 Server 的 State Machine 計算。
     *   Client 送來的 Action (如 `amount=9999`) 必須在 Server `process_action` 進行驗證，不合法直接 reject。
 *   **Private Hole Cards**:
-    *   WebSocket 廣播狀態時，必須進行 payload 過濾。
-    *   Player A 收到的 JSON 中，Player B 的手牌必須是 `["??", "??"]`。只有到了 Showdown 階段才可廣播真實手牌。
+    *   WebSocket 廣播狀態時，必須進行 payload 過濾，將公開狀態與私牌分離 (`public_state` vs `private_player_state`)。
+    *   攤牌前對手的 `revealed_hole_cards` 必須為 `null`（`None`），私牌事件 `private_hole_cards` 僅推播給對應玩家。只有到了 Showdown 階段才可揭露真實手牌。
+*   **Single-Worker State & Abuse Controls**:
+    *   房間與連線保存在單一 FastAPI 進程記憶體 (`room_manager`, `connection_manager`)，部署必須使用 `--workers 1`。
+    *   啟動時須設定明確的 `ALLOWED_ORIGINS`（CORS 設定 `allow_credentials=False`，並於 WebSocket 握手驗證 `Origin`），可透過 `MAX_ROOMS`、`RATE_LIMIT_ENABLED`、`MAX_CONCURRENT_AI_REQUESTS` 限制資源消耗；前端透過 `vercel.json` 套用基礎 CSP 與安全標頭。
 *   **BYOK API Key 安全**:
     *   API Key 絕對不落盤 (No DB save)，只在 FastAPI 記憶體中的 Room Object 存活。房間銷毀即釋放。
     *   絕對不寫入任何 Application Log (`logger.info` 禁止印出 api_key)。

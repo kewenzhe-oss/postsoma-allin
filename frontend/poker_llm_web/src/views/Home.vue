@@ -22,96 +22,96 @@
               <p>{{ copy.tools.intro }}</p>
             </div>
 
+            <div v-if="reviewOverview.totalMistakes > 0 || reviewOverview.scenarioObservationCount > 0" class="unified-review-bar" role="region" :aria-label="isZh ? '薄弱项续练' : 'Next weak-skill review'">
+              <div class="unified-review-copy">
+                <span class="section-kicker">{{ isZh ? '统一复盘 · 五问进度' : 'UNIFIED REVIEW · FIVE-QUESTION PROGRESS' }}</span>
+                <p>
+                  <template v-if="reviewOverview.totalMistakes > 0">
+                    {{
+                      isZh
+                        ? `当前共有 ${reviewOverview.totalMistakes} 项待复习记录，优先维度：${dimensionLabel(reviewOverview.recommendedDimension)}（${recommendedToolTitle}）。`
+                        : `${reviewOverview.totalMistakes} item(s) due for review. Weakest dimension: ${dimensionLabel(reviewOverview.recommendedDimension)} (${recommendedToolTitle}).`
+                    }}
+                  </template>
+                  <template v-else>
+                    {{
+                      isZh
+                        ? `情境库已记录 ${reviewOverview.scenarioObservationCount} 条观察，暂无待复习错题。`
+                        : `${reviewOverview.scenarioObservationCount} Scenario Library observation(s) saved. No mistakes due right now.`
+                    }}
+                  </template>
+                </p>
+              </div>
+              <button type="button" class="unified-review-cta" @click="openTrainingFromClick(reviewOverview.recommendedToolId, $event)">
+                {{
+                  reviewOverview.totalMistakes > 0
+                    ? (isZh ? '续练薄弱项' : 'Review weak spot')
+                    : (isZh ? '打开情境库' : 'Open Scenario Library')
+                }}
+              </button>
+            </div>
+
             <div class="tool-grid">
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
-                  </svg>
+              <article v-for="tool in toolCatalog" :key="tool.id" class="tool-card">
+                <div class="tool-card-top">
+                  <div class="tool-icon" aria-hidden="true">
+                    <svg v-if="tool.icon === 'layers'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+                      <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'grid'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <rect x="3" y="3" width="18" height="18" rx="2" />
+                      <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'compass'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="m16 8-2.5 6.5L7 17l2.5-6.5L16 8Z" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'calc'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
+                      <path d="M8 7h8M8 11h2M14 11h2M8 15h2M14 15h2" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'pen'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'branch'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M4 6h7M4 12h11M4 18h7M16 4l4 4-4 4M20 8h-6M16 14l4 4-4 4M20 18h-6" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'cards'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M4 4h6v8H4zM14 4h6v8h-6zM4 16h6v4H4zM14 16h6v4h-6z" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'trend'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M4 18h16M6 14l4-4 4 2 5-7M15 5h4v4" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'board'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <rect x="3" y="4" width="7" height="15" rx="1.5" />
+                      <rect x="14" y="4" width="7" height="15" rx="1.5" />
+                      <path d="M6 8h1M17 8h1M10 12h4" />
+                    </svg>
+                    <svg v-else-if="tool.icon === 'tree'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M12 3v6M5 15V9h14v6" />
+                      <circle cx="5" cy="18" r="2" />
+                      <circle cx="19" cy="18" r="2" />
+                      <circle cx="12" cy="3" r="2" />
+                    </svg>
+                    <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <path d="M4 6h16M4 12h10M4 18h6M17 14l4 4-4 4" />
+                    </svg>
+                  </div>
+                  <div class="tool-badges">
+                    <span class="tool-badge">{{ tool.mode === 'modal' ? (isZh ? '弹窗' : 'Modal') : (isZh ? '工作区' : 'Workspace') }}</span>
+                    <span v-if="reviewOverview.toolMistakes[tool.id] > 0" class="tool-badge mistake-badge">
+                      {{ isZh ? `${reviewOverview.toolMistakes[tool.id]} 待复习` : `${reviewOverview.toolMistakes[tool.id]} due` }}
+                    </span>
+                  </div>
                 </div>
-                <span class="tool-question">{{ copy.tools.rangeQuestion }}</span>
-                <h3>{{ copy.tools.rangeTitle }}</h3>
-                <p>{{ copy.tools.rangeDetail }}</p>
-                <button type="button" @click="openGuideSection('reference')">
-                  {{ copy.tools.rangeCta }}
+                <span class="tool-question">{{ tool.copy.question }}</span>
+                <h3>{{ tool.copy.title }}</h3>
+                <p>{{ tool.copy.detail }}</p>
+                <button type="button" @click="handleToolAction(tool, $event)">
+                  {{ tool.copy.cta }}
                 </button>
-              </article>
-
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <path d="M4 19V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
-                    <path d="M8 7h8M8 11h2M14 11h2M8 15h2M14 15h2" />
-                  </svg>
-                </div>
-                <span class="tool-question">{{ copy.tools.priceQuestion }}</span>
-                <h3>{{ copy.tools.priceTitle }}</h3>
-                <p>{{ copy.tools.priceDetail }}</p>
-                <button type="button" @click="openTrainingFromClick('pot-odds', $event)">
-                  {{ copy.tools.priceCta }}
-                </button>
-              </article>
-
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
-                  </svg>
-                </div>
-                <span class="tool-question">{{ copy.tools.explorerQuestion }}</span>
-                <h3>{{ copy.tools.explorerTitle }}</h3>
-                <p>{{ copy.tools.explorerDetail }}</p>
-                <button type="button" @click="openGuideSection('explorer')">
-                  {{ copy.tools.explorerCta }}
-                </button>
-              </article>
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                    <path d="M4 6h7M4 12h11M4 18h7M16 4l4 4-4 4M20 8h-6M16 14l4 4-4 4M20 18h-6" />
-                  </svg>
-                </div>
-                <span class="tool-question">{{ isZh ? '范围：行动之后哪些组合更可能出现？' : 'Range: which combos become more likely after an action?' }}</span>
-                <h3>{{ isZh ? '范围更新练习' : 'Range updating practice' }}</h3>
-                <p>{{ isZh ? '结合组合数和给定行动频率，更新范围的相对权重。' : 'Update relative range weights using combo counts and supplied action likelihoods.' }}</p>
-                <button type="button" @click="openTrainingFromClick('range-updating', $event)">{{ isZh ? '练习范围更新' : 'Practice range updating' }}</button>
-              </article>
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h6v8H4zM14 4h6v8h-6zM4 16h6v4H4zM14 16h6v4h-6z" /></svg></div>
-                <span class="tool-question">{{ isZh ? '手牌与范围：已知牌移除了哪些组合？' : 'Hand + Range: which combos do known cards remove?' }}</span>
-                <h3>{{ isZh ? '组合与阻断牌' : 'Combos and blockers' }}</h3>
-                <p>{{ isZh ? '计算合法组合，再比较价值牌与诈唬占比。' : 'Count legal combos, then compare value and bluff shares.' }}</p>
-                <button type="button" @click="openTrainingFromClick('combos', $event)">{{ isZh ? '开始练习' : 'Start practice' }}</button>
-              </article>
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18h16M6 14l4-4 4 2 5-7M15 5h4v4" /></svg></div>
-                <span class="tool-question">{{ isZh ? '价格：这次下注需要多少弃牌率？' : 'Price: how often must this bet induce a fold?' }}</span>
-                <h3>{{ isZh ? '主动下注价格' : 'Betting price' }}</h3>
-                <p>{{ isZh ? '建立诈唬保本门槛，在冻结条件下比较下注 EV。' : 'Build the break-even bluff threshold and compare betting EV under frozen assumptions.' }}</p>
-                <button type="button" @click="openTrainingFromClick('bluff', $event)">{{ isZh ? '开始练习' : 'Start practice' }}</button>
-              </article>
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="15" rx="1.5" /><rect x="14" y="4" width="7" height="15" rx="1.5" /><path d="M6 8h1M17 8h1M10 12h4" /></svg></div>
-                <span class="tool-question">{{ isZh ? '手牌与局面：一张转牌改变了什么？' : 'Hand + Context: what does one turn card change?' }}</span>
-                <h3>{{ isZh ? '牌面变化练习' : 'Board changes' }}</h3>
-                <p>{{ isZh ? '比较成牌、牌面配对与高张变化，区分当前牌型与实际权益。' : 'Compare made hands, paired boards and overcards; distinguish hand category from equity.' }}</p>
-                <button type="button" @click="openTrainingFromClick('board', $event)">{{ isZh ? '练习牌面变化' : 'Practice board changes' }}</button>
-              </article>
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v6M5 15V9h14v6" /><circle cx="5" cy="18" r="2" /><circle cx="19" cy="18" r="2" /><circle cx="12" cy="3" r="2" /></svg></div>
-                <span class="tool-question">{{ isZh ? '局面与风险：权益能沿这条路径兑现多少？' : 'Context + Risk: how much equity does this path realize?' }}</span>
-                <h3>{{ isZh ? '位置与权益实现' : 'Position and equity realization' }}</h3>
-                <p>{{ isZh ? '计算 SPR，用透明决策树比较过牌、摊牌与弃牌分支。' : 'Calculate SPR and compare check, showdown and fold branches in a transparent decision tree.' }}</p>
-                <button type="button" @click="openTrainingFromClick('position', $event)">{{ isZh ? '练习位置与 SPR' : 'Practice position and SPR' }}</button>
-              </article>
-              <article class="tool-card">
-                <div class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h6M17 14l4 4-4 4" /></svg></div>
-                <span class="tool-question">{{ isZh ? '范围与风险：我的下注靠什么获利？' : 'Range + Risk: what makes my bet profitable?' }}</span>
-                <h3>{{ isZh ? '下注目的与相对牌力' : 'Betting purpose and relative strength' }}</h3>
-                <p>{{ isZh ? '同一手顶对，比较三个范围中的价值来源与过牌收益。' : 'Compare value sources and checking with the same top pair against three ranges.' }}</p>
-                <button type="button" @click="openTrainingFromClick('betting-purpose', $event)">{{ isZh ? '跟着案例思考' : 'Explore the guided case' }}</button>
               </article>
             </div>
 
@@ -135,16 +135,17 @@
                 </button>
               </header>
 
+              <ScenarioLibraryPanel v-if="activeTrainingPath === 'scenario-library'" />
               <TodaysDecision
-                v-show="activeTrainingPath === 'preflop'"
+                v-else-if="activeTrainingPath === 'preflop'"
                 @open-ranges="openGuideSection('reference')"
                 @apply-mode="handleTrainingApply"
               />
-              <BettingPurposeCase v-if="activeTrainingPath === 'betting-purpose'" />
-              <DecisionLab v-if="activeTrainingPath === 'combos' || activeTrainingPath === 'bluff' || activeTrainingPath === 'board' || activeTrainingPath === 'position'" :key="activeTrainingPath" :kind="activeTrainingPath" />
-              <RangeUpdatingDrill v-if="activeTrainingPath === 'range-updating'" />
+              <BettingPurposeCase v-else-if="activeTrainingPath === 'betting-purpose'" />
+              <DecisionLab v-else-if="activeTrainingPath === 'combos' || activeTrainingPath === 'bluff' || activeTrainingPath === 'board' || activeTrainingPath === 'position'" :key="activeTrainingPath" :kind="activeTrainingPath" />
+              <RangeUpdatingDrill v-else-if="activeTrainingPath === 'range-updating'" />
               <PotOddsDecision
-                v-show="activeTrainingPath === 'pot-odds'"
+                v-else-if="activeTrainingPath === 'pot-odds'"
                 @apply-mode="handleTrainingApply"
               />
             </section>
@@ -238,26 +239,34 @@
 </template>
 
 <script setup>
-import { ref, shallowRef, computed, nextTick, watch } from 'vue'
+import { ref, shallowRef, computed, nextTick, watch, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LobbyHeader from '@/components/lobby/LobbyHeader.vue'
 import DecisionFrameworkIntro from '@/components/lobby/DecisionFrameworkIntro.vue'
-import GuidedDecisionCase from '@/components/lobby/GuidedDecisionCase.vue'
 import ModeSelector from '@/components/lobby/ModeSelector.vue'
-import HumanMatchPanel from '@/components/lobby/HumanMatchPanel.vue'
-import AIMatchPanel from '@/components/lobby/AIMatchPanel.vue'
-import TodaysDecision from '@/components/lobby/TodaysDecision.vue'
-import BettingPurposeCase from '@/components/lobby/BettingPurposeCase.vue'
-import DecisionLab from '@/components/lobby/DecisionLab.vue'
-import RangeUpdatingDrill from '@/components/lobby/RangeUpdatingDrill.vue'
-import PotOddsDecision from '@/components/lobby/PotOddsDecision.vue'
 import SiteFooter from '@/components/common/SiteFooter.vue'
 import {
   HU_BTN_RFI_RANGE_ID,
   HU_BTN_RFI_RANGE_VERSION
 } from '@/training/ranges/hu-btn-rfi-100bb-v1.js'
 import { POT_ODDS_CATALOG_VERSION } from '@/training/drills/pot-odds-catalog-v2.js'
+import {
+  FIVE_QUESTION_DIMENSIONS,
+  UNIFIED_TRAINING_CATALOG,
+  WORKSPACE_TRAINING_PATHS,
+  getUnifiedTrainingOverview
+} from '@/utils/training/unifiedTrainingHub.js'
 import { isZh } from '@/i18n/locale.js'
+
+const GuidedDecisionCase = defineAsyncComponent(() => import('@/components/lobby/GuidedDecisionCase.vue'))
+const HumanMatchPanel = defineAsyncComponent(() => import('@/components/lobby/HumanMatchPanel.vue'))
+const AIMatchPanel = defineAsyncComponent(() => import('@/components/lobby/AIMatchPanel.vue'))
+const ScenarioLibraryPanel = defineAsyncComponent(() => import('@/components/lobby/ScenarioLibraryPanel.vue'))
+const TodaysDecision = defineAsyncComponent(() => import('@/components/lobby/TodaysDecision.vue'))
+const BettingPurposeCase = defineAsyncComponent(() => import('@/components/lobby/BettingPurposeCase.vue'))
+const DecisionLab = defineAsyncComponent(() => import('@/components/lobby/DecisionLab.vue'))
+const RangeUpdatingDrill = defineAsyncComponent(() => import('@/components/lobby/RangeUpdatingDrill.vue'))
+const PotOddsDecision = defineAsyncComponent(() => import('@/components/lobby/PotOddsDecision.vue'))
 
 const showRangeViewer = ref(false)
 const guideEntrySection = ref('start')
@@ -271,11 +280,42 @@ const toolWorkspace = ref(null)
 const activeToolHeading = ref(null)
 const playgroundSection = ref(null)
 const matchFlow = ref(null)
-const TRAINING_PATHS = Object.freeze(['preflop', 'pot-odds', 'range-updating', 'combos', 'bluff', 'board', 'position', 'betting-purpose'])
+const TRAINING_PATHS = WORKSPACE_TRAINING_PATHS
 const GUIDE_ENTRY_SECTIONS = Object.freeze(['start', 'reference', 'explorer'])
 const rangeId = HU_BTN_RFI_RANGE_ID
 const rangeVersion = HU_BTN_RFI_RANGE_VERSION
 const potOddsVersion = POT_ODDS_CATALOG_VERSION
+const reviewOverview = ref(getUnifiedTrainingOverview())
+
+const refreshReviewOverview = () => {
+  reviewOverview.value = getUnifiedTrainingOverview()
+}
+
+const dimensionLabel = (id) => (
+  FIVE_QUESTION_DIMENSIONS[id]?.[isZh.value ? 'zh' : 'en'] || id
+)
+
+const toolCatalog = computed(() => {
+  const lang = isZh.value ? 'zh' : 'en'
+  return UNIFIED_TRAINING_CATALOG.map((tool) => ({
+    ...tool,
+    copy: tool[lang]
+  }))
+})
+
+const recommendedToolTitle = computed(() => {
+  const lang = isZh.value ? 'zh' : 'en'
+  const match = UNIFIED_TRAINING_CATALOG.find((tool) => tool.id === reviewOverview.value.recommendedToolId)
+  return match ? match[lang].title : ''
+})
+
+const handleToolAction = (tool, event) => {
+  if (tool.mode === 'modal') {
+    openGuideSection(tool.id)
+    return
+  }
+  openTrainingFromClick(tool.id, event)
+}
 
 const HOME_COPY = Object.freeze({
   en: Object.freeze({
@@ -372,29 +412,12 @@ const HOME_COPY = Object.freeze({
 
 const copy = computed(() => HOME_COPY[isZh.value ? 'zh' : 'en'])
 
-const activeToolCopy = computed(() => ({
-  preflop: {
-    title: isZh.value ? 'HU 范围参考练习' : 'HU range reference practice',
-    detail: isZh.value
-      ? '仅在标明场景下使用固定 baseline-v1 参考的本地练习。'
-      : 'A local exercise using the fixed baseline-v1 reference for its one stated scenario.'
-  },
-  'betting-purpose': { title: isZh.value ? '下注目的与相对牌力' : 'Betting purpose and relative strength', detail: isZh.value ? '从对手范围与反应理解行动，再回到五问检查假设。' : 'Understand actions through ranges and responses, then review assumptions.' },
-  position: { title: isZh.value ? '位置、SPR 与权益实现' : 'Position, SPR and equity realization', detail: isZh.value ? '冻结条件下的筹码比例与路径 EV；不构成最优策略裁决。' : 'Stack ratios and path EV under frozen assumptions, not optimal strategy verdicts.' },
-  board: { title: isZh.value ? '牌面变化练习' : 'Board changes', detail: isZh.value ? '固定手牌与翻牌，仅替换转牌；评分针对可验证的当前牌型。' : 'Keep hole cards and flop fixed and replace only the turn; score the verifiable made-hand category.' },
-  combos: { title: isZh.value ? '组合与阻断牌' : 'Combos and blockers', detail: isZh.value ? '已知牌移除与冻结范围占比；不以 blocker 单独裁定行动。' : 'Card removal and frozen range shares; a blocker alone does not determine an action.' },
-  bluff: { title: isZh.value ? '主动下注价格' : 'Betting price', detail: isZh.value ? '零摊牌权益、无抽水和后续下注的河牌数学模型。' : 'A zero-showdown-equity river model with no rake or future betting.' },
-  'range-updating': {
-    title: isZh.value ? '范围更新练习' : 'Range updating practice',
-    detail: isZh.value ? '给定组合与行动频率，练习更新范围；不提供实际对手或 GTO 策略预测。' : 'Update ranges from supplied combos and likelihoods; no prediction of real opponents or GTO strategy.'
-  },
-  'pot-odds': {
-    title: isZh.value ? '价格计算' : 'Price Builder',
-    detail: isZh.value
-      ? '使用固定数学输入；Hero 权益会在后续作为题设假设揭示。'
-      : 'Fixed math inputs; Hero equity is revealed later as a stated exercise assumption.'
-  }
-})[activeTrainingPath.value] || { title: '', detail: '' })
+const activeToolCopy = computed(() => {
+  const tool = UNIFIED_TRAINING_CATALOG.find((item) => item.id === activeTrainingPath.value)
+  if (!tool) return { title: '', detail: '' }
+  const localized = tool[isZh.value ? 'zh' : 'en']
+  return { title: localized.title, detail: localized.workspaceDetail || localized.detail }
+})
 
 const focusTrainingWorkspace = () => {
   nextTick(() => {
@@ -477,11 +500,11 @@ const TRAINING_SOURCE_CONTEXTS = Object.freeze({
   pot_odds_ev: Object.freeze({
     en: Object.freeze({
       title: 'Recognize price and risk in a dynamic spot',
-      detail: 'Practice noticing price and uncertainty; live outcomes do not replace the fixed pot-odds-v1 feedback.'
+      detail: `Practice noticing price and uncertainty; live outcomes do not replace the fixed ${POT_ODDS_CATALOG_VERSION} feedback.`
     }),
     zh: Object.freeze({
       title: '在动态局面中识别价格与风险',
-      detail: '练习识别价格与不确定性；实时结果不会取代固定 pot-odds-v1 反馈。'
+      detail: `练习识别价格与不确定性；实时结果不会取代固定 ${POT_ODDS_CATALOG_VERSION} 反馈。`
     })
   })
 })
@@ -571,6 +594,7 @@ const handleBackToSelect = async () => {
 
 const closeTrainingWorkspace = () => {
   activeTrainingPath.value = null
+  refreshReviewOverview()
   if (Object.prototype.hasOwnProperty.call(route.query, 'training')) {
     const query = { ...route.query }
     delete query.training
@@ -729,6 +753,73 @@ const handleGuideTrainingSelection = (training) => {
   display: block;
   margin-top: 0.2rem;
   color: var(--text-tertiary);
+}
+
+.unified-review-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.05rem;
+  background: rgba(217, 173, 88, 0.06);
+  border: 1px solid rgba(217, 173, 88, 0.24);
+  border-radius: var(--radius-lg);
+}
+
+.unified-review-copy p {
+  margin-top: 0.25rem;
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.unified-review-cta {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0.6rem 1rem;
+  color: var(--text-primary);
+  background: rgba(217, 173, 88, 0.14);
+  border: 1px solid rgba(217, 173, 88, 0.42);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.unified-review-cta:hover {
+  border-color: var(--accent-primary);
+}
+
+.tool-card-top {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.tool-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.tool-badge {
+  padding: 0.18rem 0.5rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.68rem;
+  font-weight: 750;
+  color: var(--text-tertiary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.tool-badge.mistake-badge {
+  color: var(--accent-turn);
+  background: rgba(217, 173, 88, 0.12);
+  border-color: rgba(217, 173, 88, 0.32);
 }
 
 .tool-grid {
@@ -1004,6 +1095,11 @@ const handleGuideTrainingSelection = (training) => {
   .playground-heading {
     grid-template-columns: 1fr;
     align-items: start;
+  }
+
+  .unified-review-bar {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .tool-grid {

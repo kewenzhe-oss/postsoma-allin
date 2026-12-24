@@ -29,7 +29,7 @@ def test_connection_test_requires_approved_custom_origin(monkeypatch):
             'base_url': 'https://provider.example/v1',
             'api_key': 'test-key',
         })
-    assert response.json()['error_code'] == 'CONFIG_ERROR'
+    assert response.json()['error_code'] == 'ENDPOINT_NOT_ALLOWED'
     call.assert_not_awaited()
 
 

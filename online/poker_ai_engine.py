@@ -14,7 +14,10 @@ from typing import Optional
 import httpx
 
 from online.ai_schemas import AIDecisionRequest, AIDecision
-from online.ai_providers import provider_client, provider_headers, resolve_provider_endpoint
+from online.ai_providers import (
+    outbound_semaphore, provider_client, provider_headers, resolve_provider_endpoint,
+    validate_host_ip_safety,
+)
 from online.ai_action_parser import parse_response
 
 logger = logging.getLogger(__name__)
@@ -28,6 +31,7 @@ class PokerAIEngine:
         provider_key = ai_config.get('provider_name', '').strip().lower()
         model = ai_config.get('model', '')
         endpoint, protocol = resolve_provider_endpoint(provider_key, model, ai_config.get('base_url'))
+        await validate_host_ip_safety(endpoint)
         prompt = (
             'Analyze the human player\'s performance in this completed heads-up Texas Hold\'em match using only the public match data below.\n'
             'Return ONLY a valid JSON object with two keys: "zh" (Simplified Chinese) and "en" (English).\n'
@@ -63,6 +67,7 @@ class PokerAIEngine:
 
         try:
             endpoint, protocol = resolve_provider_endpoint(provider_key, model, custom_url)
+            await validate_host_ip_safety(endpoint)
         except ValueError:
             return self._fallback(available, "invalid provider configuration", to_call=request.to_call)
 
@@ -182,20 +187,26 @@ def _build_prompt(req: AIDecisionRequest) -> str:
         f"Reply in 2 lines (a brief 1-sentence reason, then your final action on the last line):\n"
         f"Reason: <short tactical reason referencing hand, price, or opponent tendency>\n"
         f"Decision: FOLD | CHECK | CALL | RAISE <amount> | ALL_IN\n"
-        f"\n"
-        f"Decision:"
     )
 
 
 # ── LLM callers ───────────────────────────────────────────────────────────────
 
+def _positive_float_env(name: str, default: float) -> float:
+    try:
+        value = float(os.getenv(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
 def ai_turn_timeout() -> float:
-    return float(os.getenv("AI_TIMEOUT", "25.0"))
+    return _positive_float_env("AI_TIMEOUT", 25.0)
 
 
 def _get_http_timeout(timeout_seconds: float) -> httpx.Timeout:
-    connect_timeout = float(os.getenv("AI_CONNECT_TIMEOUT", "10.0"))
-    read_timeout = float(os.getenv("AI_READ_TIMEOUT", str(timeout_seconds)))
+    connect_timeout = _positive_float_env("AI_CONNECT_TIMEOUT", 10.0)
+    read_timeout = _positive_float_env("AI_READ_TIMEOUT", timeout_seconds)
     return httpx.Timeout(timeout_seconds, connect=connect_timeout, read=read_timeout, write=10.0)
 
 
@@ -223,7 +234,7 @@ async def _provider_json(endpoint: str, protocol: str, api_key: str, payload: di
     budget = timeout_seconds if timeout_seconds is not None else ai_turn_timeout()
 
     async def request() -> dict:
-        async with provider_client(_get_http_timeout(budget)) as client:
+        async with outbound_semaphore(), provider_client(_get_http_timeout(budget)) as client:
             attempts = 2 if retry else 1
             for attempt in range(attempts):
                 try:
@@ -238,7 +249,18 @@ async def _provider_json(endpoint: str, protocol: str, api_key: str, payload: di
     return await asyncio.wait_for(request(), timeout=budget)
 
 
-async def _call_openai_compat(endpoint: str, api_key: str, model: str, prompt: str, max_tokens: int = 1000, timeout_seconds: Optional[float] = None, *, retry: bool = True) -> str:
+_REASONING_MODEL_MARKERS = ("reasoner", "thinking", "-r1", "/r1", "o1", "o3", "o4")
+
+
+def _turn_token_budget(model: str) -> int:
+    """Short replies suffice, but reasoning models spend tokens on hidden thinking first."""
+    name = (model or "").lower()
+    return 4000 if any(marker in name for marker in _REASONING_MODEL_MARKERS) else 400
+
+
+async def _call_openai_compat(endpoint: str, api_key: str, model: str, prompt: str, max_tokens: Optional[int] = None, timeout_seconds: Optional[float] = None, *, retry: bool = True) -> str:
+    if max_tokens is None:
+        max_tokens = _turn_token_budget(model)
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],

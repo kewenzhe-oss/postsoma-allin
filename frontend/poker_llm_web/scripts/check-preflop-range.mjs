@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import vm from 'node:vm'
 
 import {
   HU_BTN_RFI_100BB_V1,
@@ -14,6 +13,8 @@ import {
   getWeightedRangeActionStats
 } from '../src/utils/training/preflopRangeStats.js'
 import {
+  analyzeBoard,
+  analyzeDraws,
   getExplorerRankValue,
   getStraightDrawOuts,
   hasStraight,
@@ -21,7 +22,6 @@ import {
   isOpenEndedStraightDraw,
   isTurnOrRiverStage
 } from '../src/utils/training/explorerMath.js'
-import { normalizeCard } from '../src/utils/cardFormat.js'
 
 const ACTIONS = ['raise', 'limp', 'fold']
 const EPSILON = 1e-9
@@ -98,44 +98,6 @@ const modalSource = fs.readFileSync(
   'utf8'
 )
 
-const extractDeclaration = (name, nextName) => {
-  const startToken = `const ${name} =`
-  const endToken = `const ${nextName} =`
-  const start = modalSource.indexOf(startToken)
-  const end = modalSource.indexOf(endToken, start + startToken.length)
-  assert.notEqual(start, -1, `Could not find ${name} in RangeViewerModal.vue`)
-  assert.notEqual(end, -1, `Could not find the end of ${name} in RangeViewerModal.vue`)
-  return modalSource.slice(start, end)
-}
-
-const legacyComparisonSource = [
-  extractDeclaration('getComboTypeClass', 'getComboFullTypeName'),
-  extractDeclaration('ranks', 'getComboMetadata'),
-  extractDeclaration('getComboMetadata', 'generateSbOpenWeights'),
-  extractDeclaration('generateSbOpenWeights', 'generateBbDefWeights'),
-  'globalThis.__generateSbOpenWeights = generateSbOpenWeights'
-].join('\n\n')
-
-const legacyContext = {}
-vm.runInNewContext(legacyComparisonSource, legacyContext, {
-  filename: 'RangeViewerModal.vue#legacy-sb-open-comparison',
-  timeout: 1000
-})
-
-const parityMismatches = HU_BTN_RFI_100BB_V1.flatMap((entry) => {
-  const legacyWeights = legacyContext.__generateSbOpenWeights(entry.hand)
-  const snapshotWeights = [entry.raiseFrequency, entry.limpFrequency, entry.foldFrequency]
-  return legacyWeights.every((value, index) => Math.abs(value - snapshotWeights[index]) <= EPSILON)
-    ? []
-    : [{ hand: entry.hand, legacyWeights, snapshotWeights }]
-})
-
-assert.deepEqual(
-  parityMismatches,
-  [],
-  `Snapshot drifted from the retained legacy SB-open comparison: ${JSON.stringify(parityMismatches)}`
-)
-
 const snapshotWeights = (hand) => {
   const entry = HU_BTN_RFI_100BB_V1.find((item) => item.hand === hand)
   return [entry.raiseFrequency, entry.limpFrequency, entry.foldFrequency]
@@ -186,33 +148,19 @@ assert.equal(isTurnOrRiverStage('river'), true)
 assert.equal(isTurnOrRiverStage('flop'), false)
 assert.equal(isFlopReviewStage('showdown'), true)
 
-const explorerDrawSource = [
-  extractDeclaration('getCardRankValue', 'analyzeBoard'),
-  extractDeclaration('analyzeDraws', 'activeDraws'),
-  'globalThis.__analyzeDraws = analyzeDraws'
-].join('\n\n')
-const explorerDrawContext = {
-  normalizeCard,
-  getExplorerRankValue,
-  getStraightDrawOuts,
-  isOpenEndedStraightDraw
-}
-vm.runInNewContext(explorerDrawSource, explorerDrawContext, {
-  filename: 'RangeViewerModal.vue#explorer-draw-analyzer',
-  timeout: 1000
-})
-const wheelDraws = explorerDrawContext.__analyzeDraws(['AS', '2S'], ['3H', '4D', '9C'])
+assert.equal(analyzeBoard(['AS', 'KS', 'QS']).isMonotone, true, 'Monotone board detection failed')
+const wheelDraws = analyzeDraws(['AS', '2S'], ['3H', '4D', '9C'])
 assert.ok(
   wheelDraws.some((draw) => draw.type === 'gutshot' && draw.outs === 4),
   'Explorer draw analyzer must surface the A234 wheel gutshot'
 )
-const doubleGutshotDraws = explorerDrawContext.__analyzeDraws(['2S', '4H'], ['5D', '6C', '8S'])
+const doubleGutshotDraws = analyzeDraws(['2S', '4H'], ['5D', '6C', '8S'])
 assert.ok(
   doubleGutshotDraws.some((draw) => draw.type === 'straightDraw' && draw.outs === 8),
   'Eight-out double gutshots must use the neutral straight-draw label'
 )
 assert.ok(!doubleGutshotDraws.some((draw) => draw.type === 'oesd'))
-assert.ok(modalSource.includes('getStraightDrawOuts(allCards)'))
+assert.ok(modalSource.includes('analyzeDraws('))
 assert.ok(modalSource.includes('isFlopReviewStage(liveSnapshot.value.stage)'))
 assert.ok(modalSource.includes('const boardCardCount = coachState.value.boardCards.filter(Boolean).length'))
 assert.ok(modalSource.includes('liveFlopReviewBoundary'))

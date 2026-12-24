@@ -2,41 +2,12 @@ import { SCENARIO_LIBRARY_V1_BY_ID } from '../../training/scenarios/scenario-lib
 import { SCENARIO_SCHEDULER_V1 } from '../../training/scenarios/scheduler-config-v1.js'
 import { evaluatePreflopFrequencyAction } from '../../training/scenarios/scenario-adapters.js'
 import { evaluatePotOddsAnswer } from './potOddsTraining.js'
+import { deterministicShuffle, hashSeed } from './random.js'
 
 const CATEGORY_ORDER = Object.freeze(['fresh', 'review', 'boundary'])
 const REVIEW_RESULTS = new Set(['off_range', 'math_review'])
 const BOUNDARY_RESULTS = new Set(['acceptable_mix', 'boundary_tie'])
 
-const hashSeed = (value) => {
-  const text = String(value)
-  let hash = 2166136261
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return hash >>> 0
-}
-
-const createSeededRandom = (seed) => {
-  let state = hashSeed(seed)
-  return () => {
-    state += 0x6D2B79F5
-    let value = state
-    value = Math.imul(value ^ (value >>> 15), value | 1)
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-const deterministicShuffle = (items, seed) => {
-  const copy = [...items]
-  const random = createSeededRandom(seed)
-  for (let index = copy.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(random() * (index + 1))
-    ;[copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]]
-  }
-  return copy
-}
 
 const normalizeNow = (now) => {
   if (now === undefined || now === null) {

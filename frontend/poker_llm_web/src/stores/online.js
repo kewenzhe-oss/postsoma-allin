@@ -136,6 +136,11 @@ export function isByokPolicyError(code) {
   return BYOK_POLICY_ERROR_CODES.has(normalizeErrorCode(code))
 }
 
+const HEARTBEAT_INTERVAL_MS = 20000
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000]
+// Timers only run in a real browser; Node-based checks have no `document`.
+const hasBrowserTimers = () => typeof document !== 'undefined'
+
 export const useOnlineStore = defineStore('online', () => {
   const roomId = ref('')
   const playerId = ref('')
@@ -145,6 +150,8 @@ export const useOnlineStore = defineStore('online', () => {
   const privateState = ref(null)
   const availableActions = ref([])
   const rawEventLog = ref([])
+  // Plain Set (not reactive): O(1) duplicate detection for replayed events.
+  const seenEventSeqs = new Set()
   const aiThoughts = ref([])  // ai_thought events for HandLog / DebugPanel
 
   /**
@@ -205,6 +212,7 @@ export const useOnlineStore = defineStore('online', () => {
 
   function resetRoomDerivedState() {
     rawEventLog.value = []
+    seenEventSeqs.clear()
     aiThoughts.value = []
     activeHand.value = null
     archivedHands.value = []
@@ -313,46 +321,70 @@ export const useOnlineStore = defineStore('online', () => {
     }
   }
 
-  function formatCardHtml(cardStr) {
-    if (!cardStr) return ''
+  // Hand history is stored as plain data. Components render it with text
+  // interpolation, so player-controlled strings can never become markup.
+  function parseCard(cardStr) {
+    const text = String(cardStr ?? '')
+    if (!text) return null
     const suitSymbols = ['♠', '♥', '♦', '♣']
-    const firstChar = cardStr.charAt(0)
-    let rank = cardStr
+    let rank = text
     let suit = ''
-    if (suitSymbols.includes(firstChar)) {
-      rank = cardStr.slice(1)
-      suit = firstChar
-    } else {
-      const lastChar = cardStr.slice(-1)
-      if (suitSymbols.includes(lastChar)) {
-        rank = cardStr.slice(0, -1)
-        suit = lastChar
-      }
+    if (suitSymbols.includes(text.charAt(0))) {
+      rank = text.slice(1)
+      suit = text.charAt(0)
+    } else if (suitSymbols.includes(text.slice(-1))) {
+      rank = text.slice(0, -1)
+      suit = text.slice(-1)
     }
-    const isRed = suit === '♥' || suit === '♦'
-    const suitClass = isRed ? 'card-red' : 'card-black'
-    return `<span class="card-pill ${suitClass}">${rank}${suit}</span>`
+    return { rank, suit, red: suit === '♥' || suit === '♦' }
   }
 
-  function formatCardsHtml(text) {
-    if (!text) return ''
-    return text.split(' ').map(formatCardHtml).join(' ')
-  }
-
-  function escapeHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
+  function parseCards(list) {
+    return (Array.isArray(list) ? list : []).map(parseCard).filter(Boolean)
   }
 
   function getPlayerDisplayName(pId, explicitName) {
-    if (explicitName) return escapeHtml(explicitName)
+    if (explicitName) return String(explicitName)
     const p = publicState.value?.players?.find(pl => pl.player_id === pId)
-    if (p && p.display_name) return escapeHtml(p.display_name)
-    return escapeHtml(pId?.substring(0, 8) || 'Player')
+    if (p && p.display_name) return String(p.display_name)
+    return String(pId || '').substring(0, 8) || 'Player'
+  }
+
+  function newHandRecord(handNumber, dealerPlayerId = '') {
+    return {
+      hand_number: handNumber,
+      status: 'active',
+      dealer_player_id: dealerPlayerId,
+      streets: [{ name: 'Preflop', cards: [], actions: [] }],
+      result_summary: null
+    }
+  }
+
+  function describeAction(payload, street) {
+    const actorName = getPlayerDisplayName(payload.player_id, payload.display_name)
+    const act = String(payload.action || '').toUpperCase().replace('-', '_')
+    const amount = payload.amount || 0
+    const betInRound = payload.bet_in_round || 0
+    const rawRaiseTo = payload.raise_to
+    const raiseTo = rawRaiseTo !== null && rawRaiseTo !== undefined && Number.isFinite(Number(rawRaiseTo))
+      ? Number(rawRaiseTo)
+      : null
+    const base = { kind: 'action', actorName, playerId: payload.player_id, isWager: false, amount: null, raiseTo: null }
+
+    if (act === 'FOLD') return { ...base, verb: 'fold' }
+    if (act === 'CHECK') return { ...base, verb: 'check' }
+    if (act === 'CALL') return { ...base, verb: 'call', amount }
+    if (act === 'RAISE') {
+      const hasWagers = street.actions.some(a => a.isWager)
+      if (!hasWagers && street.name !== 'Preflop') {
+        return { ...base, verb: 'bet', amount: raiseTo !== null ? raiseTo : amount, raiseTo, isWager: true }
+      }
+      if (raiseTo !== null) return { ...base, verb: 'raise_to', amount: raiseTo, raiseTo, isWager: true }
+      // Legacy events without raise_to: amount is the incremental chips paid.
+      return { ...base, verb: 'raise', amount, isWager: true }
+    }
+    if (act === 'ALL_IN') return { ...base, verb: 'all_in', amount: betInRound, isWager: true }
+    return { ...base, verb: 'other', otherVerb: act.toLowerCase() }
   }
 
   function handleEngineEventForHistory(ev) {
@@ -370,37 +402,27 @@ export const useOnlineStore = defineStore('online', () => {
             archivedHands.value.unshift({ ...activeHand.value })
           }
         }
-        activeHand.value = {
-          hand_number: handNum,
-          status: 'active',
-          dealer_player_id: ev.payload.dealer_player_id || '',
-          streets: [
-            { name: 'Preflop', cards: '', actions: [] }
-          ],
-          result_summary: null
-        }
+        activeHand.value = newHandRecord(handNum, ev.payload.dealer_player_id || '')
         break
       }
 
       case 'blinds_posted': {
         if (!activeHand.value) {
-          activeHand.value = {
-            hand_number: 1,
-            status: 'active',
-            dealer_player_id: ev.payload.dealer_player_id || '',
-            streets: [{ name: 'Preflop', cards: '', actions: [] }],
-            result_summary: null
-          }
+          activeHand.value = newHandRecord(1, ev.payload.dealer_player_id || '')
         }
         const preflop = activeHand.value.streets[0]
-        const sbName = getPlayerDisplayName(ev.payload.small_blind_player_id)
-        const bbName = getPlayerDisplayName(ev.payload.big_blind_player_id)
         preflop.actions.push({
-          text: `<b>${sbName}</b> posts small blind <span class="log-pot">${ev.payload.small_blind}</span>`,
+          kind: 'blind',
+          blind: 'small',
+          actorName: getPlayerDisplayName(ev.payload.small_blind_player_id),
+          amount: ev.payload.small_blind,
           isWager: true
         })
         preflop.actions.push({
-          text: `<b>${bbName}</b> posts big blind <span class="log-pot">${ev.payload.big_blind}</span>`,
+          kind: 'blind',
+          blind: 'big',
+          actorName: getPlayerDisplayName(ev.payload.big_blind_player_id),
+          amount: ev.payload.big_blind,
           isWager: true
         })
         break
@@ -408,51 +430,10 @@ export const useOnlineStore = defineStore('online', () => {
 
       case 'player_action_applied': {
         if (!activeHand.value) {
-          activeHand.value = {
-            hand_number: 1,
-            status: 'active',
-            streets: [{ name: 'Preflop', cards: '', actions: [] }],
-            result_summary: null
-          }
+          activeHand.value = newHandRecord(1)
         }
         const currentStreet = activeHand.value.streets[activeHand.value.streets.length - 1]
-        const name = getPlayerDisplayName(ev.payload.player_id, ev.payload.display_name)
-        const act = ev.payload.action
-        const amt = ev.payload.amount || 0
-        const betInRound = ev.payload.bet_in_round || 0
-        const rawRaiseTo = ev.payload.raise_to
-        const raiseTo = rawRaiseTo !== null && rawRaiseTo !== undefined && Number.isFinite(Number(rawRaiseTo))
-          ? Number(rawRaiseTo)
-          : null
-
-        let text = ''
-        let isWager = false
-        if (act === 'FOLD') {
-          text = `<b>${name}</b> folds`
-        } else if (act === 'CHECK') {
-          text = `<b>${name}</b> checks`
-        } else if (act === 'CALL') {
-          text = `<b>${name}</b> calls <span class="log-pot">${amt}</span>`
-        } else if (act === 'RAISE') {
-          const hasWagers = currentStreet.actions.some(a => a.isWager)
-          if (!hasWagers && currentStreet.name !== 'Preflop') {
-            const wagerAmount = raiseTo !== null ? raiseTo : amt
-            text = `<b>${name}</b> bets <span class="log-pot">${wagerAmount}</span>`
-          } else if (raiseTo !== null) {
-            text = `<b>${name}</b> raises to <span class="log-pot">${raiseTo}</span>`
-          } else {
-            // Legacy events without raise_to: amount is the incremental chips paid.
-            text = `<b>${name}</b> raises <span class="log-pot">${amt}</span>`
-          }
-          isWager = true
-        } else if (act === 'ALL_IN' || act === 'ALL-IN') {
-          text = `<b>${name}</b> goes all-in for <span class="log-pot">${betInRound}</span>`
-          isWager = true
-        } else {
-          text = `<b>${name}</b> ${act.toLowerCase()}`
-        }
-
-        currentStreet.actions.push(act === 'RAISE' ? { text, isWager, raiseTo } : { text, isWager })
+        currentStreet.actions.push(describeAction(ev.payload, currentStreet))
         break
       }
 
@@ -466,12 +447,11 @@ export const useOnlineStore = defineStore('online', () => {
           SHOWDOWN: 'Showdown'
         }
         const stageLabel = stageMap[stage] || stage
-        const cardsFormatted = formatCardsHtml((ev.payload.cards || []).join(' '))
         const exists = activeHand.value.streets.some(s => s.name === stageLabel)
         if (!exists) {
           activeHand.value.streets.push({
             name: stageLabel,
-            cards: cardsFormatted,
+            cards: parseCards(ev.payload.cards),
             actions: []
           })
         }
@@ -483,40 +463,26 @@ export const useOnlineStore = defineStore('online', () => {
       case 'hand_finished': {
         const handNum = ev.payload.hand_number
         if (!activeHand.value) {
-          activeHand.value = {
-            hand_number: handNum,
-            status: 'active',
-            streets: [{ name: 'Preflop', cards: '', actions: [] }],
-            result_summary: null
-          }
+          activeHand.value = newHandRecord(handNum)
         }
-        const winners = ev.payload.winners || []
-        const endedBy = ev.payload.ended_by || ''
+        const winners = (ev.payload.winners || []).map(w => ({
+          playerId: w.player_id,
+          name: getPlayerDisplayName(w.player_id, w.display_name),
+          amount: w.amount
+        }))
         const showdownInfo = ev.payload.showdown_info || null
-
-        let text = ''
-        if (winners.length === 0) {
-          text = `Hand finished with no winners.`
-        } else {
-          const lines = winners.map(w => {
-            const name = getPlayerDisplayName(w.player_id, w.display_name)
-            return `<b>${name}</b> wins <span class="log-success">+${w.amount}</span>`
-          })
-          const how = endedBy === 'fold' ? ' (by fold)' : endedBy === 'showdown' ? ' (at showdown)' : ''
-          const reason = showdownInfo?.winning_reason || showdownInfo?.winningHandName || ''
-          const winningCards = (showdownInfo?.winning_cards && showdownInfo.winning_cards.length > 0)
-            ? ` [${showdownInfo.winning_cards.join(' ')}]`
-            : ''
-          const desc = reason ? `<br><span class="log-accent small">Winning hand: ${reason}${winningCards}</span>` : ''
-          text = lines.join('<br>') + `<span class="log-muted small">${how}</span>` + desc
+        const result = {
+          kind: 'result',
+          winners,
+          endedBy: ev.payload.ended_by || '',
+          winningReason: String(showdownInfo?.winning_reason || showdownInfo?.winningHandName || ''),
+          winningReasonZh: String(showdownInfo?.winning_reason_zh || ''),
+          winningCards: Array.isArray(showdownInfo?.winning_cards) ? showdownInfo.winning_cards.map(String) : []
         }
 
-        activeHand.value.streets.push({
-          name: 'Result',
-          actions: [{ text }]
-        })
+        activeHand.value.streets.push({ name: 'Result', cards: [], actions: [result] })
         activeHand.value.status = 'finished'
-        activeHand.value.result_summary = text
+        activeHand.value.result_summary = result
 
         const finishedCopy = JSON.parse(JSON.stringify(activeHand.value))
         const existingIdx = archivedHands.value.findIndex(h => h.hand_number === finishedCopy.hand_number)
@@ -530,7 +496,45 @@ export const useOnlineStore = defineStore('online', () => {
     }
   }
 
+  let heartbeatTimer = null
+  let reconnectTimer = null
+  let reconnectAttempts = 0
+
+  function stopHeartbeat() {
+    if (heartbeatTimer) clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat()
+    if (!hasBrowserTimers()) return
+    heartbeatTimer = setInterval(() => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return
+      try { socket.send(JSON.stringify({ type: 'ping' })) } catch {}
+    }, HEARTBEAT_INTERVAL_MS)
+  }
+
+  function cancelAutoReconnect() {
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+
+  // Transient network drops retry a few times with backoff; the manual
+  // Reconnect button remains available once the attempts are used up.
+  function scheduleAutoReconnect() {
+    if (!hasBrowserTimers() || reconnectTimer || roomClosed.value) return
+    if (reconnectAttempts >= RECONNECT_DELAYS_MS.length) return
+    const delay = RECONNECT_DELAYS_MS[reconnectAttempts]
+    reconnectAttempts += 1
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      if (!roomClosed.value && connectionStatus.value !== 'connected') connectWebSocket()
+    }, delay)
+  }
+
   function closeSocket({ notifyServer = false } = {}) {
+    stopHeartbeat()
+    cancelAutoReconnect()
     const ws = socket
     socket = null
     if (!ws) return
@@ -679,7 +683,8 @@ export const useOnlineStore = defineStore('online', () => {
     const log = rawEventLog.value
     const hasSeq = typeof ev.seq === 'number' && Number.isFinite(ev.seq)
     if (hasSeq) {
-      if (log.some(existing => existing.seq === ev.seq)) return
+      if (seenEventSeqs.has(ev.seq)) return
+      seenEventSeqs.add(ev.seq)
       const lastSeq = log.length && typeof log[log.length - 1].seq === 'number' ? log[log.length - 1].seq : null
       if (lastSeq !== null && ev.seq < lastSeq) {
         // A late older event keeps the log ordered but must not rewrite live state.
@@ -752,6 +757,8 @@ export const useOnlineStore = defineStore('online', () => {
     connectionStatus.value = 'disconnected'
     errorCode.value = 'CONNECTION_LOST'
     errorMessage.value = ''
+    stopHeartbeat()
+    scheduleAutoReconnect()
   }
 
   function connectWebSocket() {
@@ -803,6 +810,8 @@ export const useOnlineStore = defineStore('online', () => {
       connectionStatus.value = 'connected'
       errorMessage.value = ''
       errorCode.value = ''
+      reconnectAttempts = 0
+      startHeartbeat()
     }
 
     ws.onmessage = (event) => {
@@ -860,6 +869,20 @@ export const useOnlineStore = defineStore('online', () => {
       reportSocketUnavailable()
       return false
     }
+    return true
+  }
+
+  // Ask the server to restart a stalled AI turn; fall back to a reconnect.
+  function retryAiTurn() {
+    if (roomClosed.value) return false
+    if (sendSocketMessage({ type: 'retry_ai_turn' })) {
+      if (errorCode.value === 'AI_UNAVAILABLE') {
+        errorCode.value = ''
+        errorMessage.value = ''
+      }
+      return true
+    }
+    connectWebSocket()
     return true
   }
 
@@ -1025,6 +1048,7 @@ export const useOnlineStore = defineStore('online', () => {
     submitAction,
     startNextHand,
     retryMatchReview,
+    retryAiTurn,
     leaveRoom,
     disconnect
   }

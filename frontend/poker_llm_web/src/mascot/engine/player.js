@@ -323,15 +323,28 @@ export class MascotEngine {
         this.lastHeartbeatAt = now;
         const minutes = elapsed / 60000;
         const drives = this.view.drives;
+        const prevEnergy = drives.energy;
+        const prevCuriosity = drives.curiosity;
+        const prevAffection = drives.affection;
         decayDrives(drives, minutes, sleeping);
-        this.dirty = true;
+        const drivesChanged =
+            drives.energy !== prevEnergy ||
+            drives.curiosity !== prevCuriosity ||
+            drives.affection !== prevAffection;
+        if (drivesChanged) {
+            this.dirty = true;
+        }
         if (now - this.lastPersistAt >= mascotConfig.motion.persistenceMs && this.storage) {
             this.lastPersistAt = now;
+            const serialized = JSON.stringify({
+                xPercent: this.view.xPercent,
+                drives,
+            });
+            if (serialized === this._lastPersistedJson)
+                return;
             try {
-                this.storage.setItem(mascotConfig.storageKey, JSON.stringify({
-                    xPercent: this.view.xPercent,
-                    drives,
-                }));
+                this.storage.setItem(mascotConfig.storageKey, serialized);
+                this._lastPersistedJson = serialized;
             }
             catch {
                 // Storage is optional; the mascot works in private browsing too.

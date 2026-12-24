@@ -44,7 +44,15 @@
               >
                 {{ isZh ? `第 #${hand.hand_number} 手` : `HAND #${hand.hand_number}` }}
               </span>
-              <span class="hand-summary" v-html="getHandSummaryHtml(hand)"></span>
+              <span class="hand-summary">
+                <span v-if="hand.status === 'active'" class="log-live-badge">{{ isZh ? '当前进行中' : 'Live in progress' }}</span>
+                <template v-else-if="hand.result_summary?.winners?.length">
+                  <b>{{ hand.result_summary.winners[0].name }}</b>
+                  {{ isZh ? '赢得' : 'wins' }}
+                  <span class="log-success">+{{ hand.result_summary.winners[0].amount }}</span>
+                </template>
+                <span v-else class="log-muted small">{{ isZh ? '已结束' : 'Finished' }}</span>
+              </span>
             </div>
           </template>
 
@@ -56,7 +64,14 @@
             >
               <div class="street-header">
                 <span class="street-name">{{ formatStreetName(street.name) }}</span>
-                <span v-if="street.cards" class="street-cards" v-html="street.cards"></span>
+                <span v-if="street.cards?.length" class="street-cards">
+                  <span
+                    v-for="(card, cardIdx) in street.cards"
+                    :key="cardIdx"
+                    class="card-pill"
+                    :class="card.red ? 'card-red' : 'card-black'"
+                  >{{ card.rank }}{{ card.suit }}</span>
+                </span>
               </div>
               <div class="street-actions">
                 <div
@@ -68,7 +83,26 @@
                     'is-wager': action.isWager
                   }"
                 >
-                  <span v-html="action.text"></span>
+                  <template v-if="action.kind === 'blind'">
+                    <b>{{ action.actorName }}</b>
+                    {{ isZh ? (action.blind === 'small' ? '下小盲' : '下大盲') : (action.blind === 'small' ? 'posts small blind' : 'posts big blind') }}
+                    <span class="log-pot">{{ action.amount }}</span>
+                  </template>
+                  <template v-else-if="action.kind === 'result'">
+                    <div v-for="winner in action.winners" :key="winner.playerId">
+                      <b>{{ winner.name }}</b> {{ isZh ? '赢得' : 'wins' }}
+                      <span class="log-success">+{{ winner.amount }}</span>
+                    </div>
+                    <span v-if="endedByLabel(action.endedBy)" class="log-muted small">{{ endedByLabel(action.endedBy) }}</span>
+                    <div v-if="action.winningReason" class="log-accent small">
+                      {{ isZh ? '获胜牌型：' : 'Winning hand: ' }}{{ isZh && action.winningReasonZh ? action.winningReasonZh : action.winningReason }}<template v-if="action.winningCards.length"> [{{ action.winningCards.join(' ') }}]</template>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <b>{{ action.actorName }}</b>
+                    {{ actionVerb(action) }}
+                    <span v-if="action.amount !== null" class="log-pot">{{ action.amount }}</span>
+                  </template>
                 </div>
               </div>
             </div>
@@ -146,17 +180,23 @@ function handleJumpToLive() {
   })
 }
 
-function getHandSummaryHtml(hand) {
-  if (hand.status === 'active') {
-    return `<span class="log-live-badge">${isZh.value ? '当前进行中' : 'Live in progress'}</span>`
+function endedByLabel(endedBy) {
+  if (endedBy === 'fold') return isZh.value ? '（弃牌获胜）' : '(by fold)'
+  if (endedBy === 'showdown') return isZh.value ? '（摊牌）' : '(at showdown)'
+  return ''
+}
+
+function actionVerb(action) {
+  const zh = {
+    fold: '弃牌', check: '过牌', call: '跟注', bet: '下注', raise: '加注',
+    raise_to: '加注到', all_in: '全下'
   }
-  const resultStreet = hand.streets?.find(s => s.name === 'Result')
-  if (resultStreet && resultStreet.actions?.length > 0) {
-    const raw = resultStreet.actions[0].text
-    // Show only the first winning summary line in header title
-    return raw.replace(/<br>.*/s, '')
+  const en = {
+    fold: 'folds', check: 'checks', call: 'calls', bet: 'bets', raise: 'raises',
+    raise_to: 'raises to', all_in: 'goes all-in for'
   }
-  return `<span class="log-muted small">${isZh.value ? '已结束' : 'Finished'}</span>`
+  if (action.verb === 'other') return action.otherVerb || ''
+  return (isZh.value ? zh : en)[action.verb] || ''
 }
 
 function formatStreetName(name) {
