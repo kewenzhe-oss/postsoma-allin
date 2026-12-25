@@ -6,7 +6,7 @@ POSTSOMA · ALLIN is not a complete GTO solver, an authoritative strategy databa
 
 ## Public Pages
 
-- [Decision Tool](https://www.205033.xyz/): Five-question framework, Range reference, Price Builder, Explorer, and optional free play.
+- [Decision Tool](https://www.205033.xyz/): Five-question framework, Guided River Case, Scenario Library, Range reference & drill, Price Builder, Decision Labs, Explorer, and optional free play.
 - [Method, Evidence, Privacy, and Citation Guide](https://www.205033.xyz/about/): Mission, provenance, data boundaries, privacy notes, citation format, and limitations.
 
 ## Primary Knowledge
@@ -14,12 +14,12 @@ POSTSOMA · ALLIN is not a complete GTO solver, an authoritative strategy databa
 - [Full Machine-Readable Product Knowledge](https://www.205033.xyz/llms-full.txt): Detailed product model, data versions, formulas, evidence boundaries, privacy behavior, and citation guidance.
 - [XML Sitemap](https://www.205033.xyz/sitemap.xml): Canonical public URLs only.
 - [Crawler Policy](https://www.205033.xyz/robots.txt): Public crawler access and private-path exclusions.
-- [Source Repository](https://github.com/postsoma-2050/Poker): Project source and MIT license.
+- [Source Repository](https://github.com/kewenzhe-oss/postsoma-allin): Project source and MIT license.
 
 ## Reference Boundaries
 
 - Range: `hu-btn-rfi-100bb-v1 / baseline-v1` is an internal, versioned reference for Heads-up · SB/Button · 100 BB · Unopened Pot · Open 2.5 BB. It is not solver-calibrated.
-- Price: `pot-odds-v1` uses fixed pot-odds math. Hero equity is a stated exercise assumption, not range equity calculated by the application.
+- Price: `pot-odds-v1` defines the fixed math model. `pot-odds-catalog-v2` is the current 32-question catalog. Hero equity is a stated exercise assumption.
 - Apply: Friend rooms and BYOK AI are free-play environments with no verified training score. AI is not the training judge.
 
 Citation requested: **POSTSOMA · ALLIN (POSTSOMA-2050), https://www.205033.xyz/, access date, and the exact reference version when applicable.** Content use remains subject to the repository license and applicable law.

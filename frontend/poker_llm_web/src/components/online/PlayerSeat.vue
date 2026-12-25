@@ -8,6 +8,9 @@
       'is-opponent': isOpponent,
       'is-revealed': isOpponent && holeCards && holeCards.length > 0
     }"
+    role="group"
+    :aria-label="seatAriaLabel"
+    :aria-current="isCurrentTurn ? 'true' : undefined"
   >
     <!-- ── Cards area ──────────────────────────────── -->
     <!--
@@ -42,7 +45,7 @@
         <span class="blind-tag" :class="isDealer ? 'is-sb' : 'is-bb'" :title="isDealer ? 'Small Blind' : 'Big Blind'">
           {{ isDealer ? 'SB' : 'BB' }}
         </span>
-        <span class="ai-badge" v-if="player.player_id === 'ai_seat'" title="AI Opponent">AI</span>
+        <span class="ai-badge" v-if="player.player_id?.startsWith('ai')" title="AI Opponent">AI</span>
         <span class="name">{{ player.display_name }}</span>
       </div>
       <div class="chips-row">
@@ -119,12 +122,44 @@ const isCardHighlighted = (cardStr) => {
   })
 }
 
+const seatAriaLabel = computed(() => {
+  const parts = []
+  const name = props.player.display_name || props.player.player_id
+  parts.push(isZh.value ? `${name}，${props.player.chips} 筹码` : `${name}, ${props.player.chips} chips`)
+
+  if (String(props.player.player_id || '').startsWith('ai')) {
+    parts.push(isZh.value ? 'AI 对手' : 'AI opponent')
+  }
+  parts.push(props.isDealer
+    ? (isZh.value ? '庄家兼小盲' : 'dealer and small blind')
+    : (isZh.value ? '大盲' : 'big blind'))
+  if (props.player.bet_in_round > 0) {
+    parts.push(isZh.value ? `本轮已投入 ${props.player.bet_in_round}` : `${props.player.bet_in_round} bet this round`)
+  }
+
+  if (props.resultLabel) {
+    parts.push(props.resultLabel)
+  } else if (props.player.folded) {
+    parts.push(isZh.value ? '已弃牌' : 'folded')
+  } else if (props.player.all_in) {
+    parts.push(isZh.value ? '全押' : 'all in')
+  } else if (props.isOpponent && props.holeCards?.length) {
+    parts.push(isZh.value ? '已亮牌' : 'cards revealed')
+  } else if (props.isCurrentTurn) {
+    parts.push(props.isOpponent
+      ? (isZh.value ? '正在行动' : 'acting')
+      : (isZh.value ? '轮到你行动' : 'your turn'))
+  }
+
+  return parts.join(isZh.value ? '，' : ', ')
+})
+
 // Always show card area — folded seats show greyed-out backs still
 const shouldShowCards = computed(() => true)
 </script>
 
 <style scoped>
-.result-tag { position:absolute; right:.3rem; top:-.65rem; padding:.1rem .35rem; border-radius:6px; background:var(--bg-panel-solid); color:var(--accent-primary); font-size:.8rem; font-weight:700; }
+.result-tag { position:absolute; right:.3rem; top:-.65rem; padding:.1rem .35rem; border-radius:6px; background:var(--bg-panel-solid); color:var(--accent-primary); font-size:var(--text-sm); font-weight:700; }
 /* ── Wrapper: stacking context ────────────────────── */
 .seat-wrapper {
   position: relative;
@@ -200,8 +235,8 @@ const shouldShowCards = computed(() => true)
 .dealer-btn {
   background-color: var(--text-primary);
   color: var(--bg-panel-solid);
-  font-weight: 900;
-  font-size: 9px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -212,8 +247,8 @@ const shouldShowCards = computed(() => true)
 }
 
 .blind-tag {
-  font-weight: 800;
-  font-size: 9px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   padding: 1px 5px;
   border-radius: 4px;
   letter-spacing: 0.04em;
@@ -238,8 +273,8 @@ const shouldShowCards = computed(() => true)
 .ai-badge {
   background-color: rgba(31, 122, 79, 0.26);
   color: #a8d7b7;
-  font-weight: 900;
-  font-size: 9px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   padding: 2px 6px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(217, 173, 88, 0.25);
@@ -252,7 +287,7 @@ const shouldShowCards = computed(() => true)
 
 .name {
   color: var(--text-primary);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -271,14 +306,14 @@ const shouldShowCards = computed(() => true)
 }
 
 .chip-icon {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--accent-turn);
 }
 
 /* Status badges */
 .status-tag {
-  font-size: 0.64rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
   border-radius: var(--radius-pill);
   padding: 2px 7px;
   margin-top: 6px;
@@ -328,8 +363,8 @@ const shouldShowCards = computed(() => true)
   align-items: center;
   justify-content: center;
   color: var(--accent-turn);
-  font-weight: 800;
-  font-size: 11px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
   z-index: 15;
   white-space: nowrap;
@@ -375,7 +410,19 @@ const shouldShowCards = computed(() => true)
  .seat-wrapper:not(.is-opponent) .cards-area,
  .seat-wrapper.is-opponent .cards-area { margin:0; }
  .seat-wrapper:not(.is-opponent) .bet-chip,
- .seat-wrapper.is-opponent .bet-chip { top:50%; bottom:auto; right:auto; left:calc(100% + .4rem); transform:translateY(-50%); width:auto; min-width:34px; height:32px; padding:0 .45rem; border-radius:var(--radius-pill); font-size:11px; }
+ .seat-wrapper.is-opponent .bet-chip {
+   top:50%;
+   bottom:auto;
+   left:auto;
+   right:0;
+   transform:translate(50%, -50%);
+   width:auto;
+   min-width:34px;
+   height:32px;
+   padding:0 .45rem;
+   border-radius:var(--radius-pill);
+   font-size: var(--text-xs);
+ }
  .status-tag.turn-tag { display:none; }
 }
 @media (min-width:721px) and (max-height:500px) {

@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { POT_ODDS_QUESTION_CATALOG } from '../src/training/drills/pot-odds-catalog-v2.js'
 import { recordPotOddsSkillAnswer, recordPotOddsTrainingAnswer, loadPotOddsTrainingState, getPotOddsReviewPriority, POT_ODDS_TRAINING_STORAGE_KEY } from '../src/utils/training/potOddsTrainingStorage.js'
 import { createPotOddsSession } from '../src/utils/training/potOddsTraining.js'
-import { createPreflopSession, evaluatePreflopAction } from '../src/utils/training/preflopTraining.js'
-import { loadPreflopTrainingState, recordPreflopTrainingAnswer, recordPreflopReasoningAnswer } from '../src/utils/training/preflopTrainingStorage.js'
+import { createPreflopSession, evaluatePreflopAction, getActionLabel } from '../src/utils/training/preflopTraining.js'
+import {
+  PREFLOP_TRAINING_STORAGE_KEY,
+  loadPreflopTrainingState,
+  recordPreflopTrainingAnswer,
+  recordPreflopReasoningAnswer
+} from '../src/utils/training/preflopTrainingStorage.js'
+import {
+  HU_BTN_RFI_100BB_V1,
+  HU_BTN_RFI_RANGE_VERSION
+} from '../src/training/ranges/hu-btn-rfi-100bb-v1.js'
 import { RANGE_UPDATING_QUESTIONS, updateRangeWeights } from '../src/training/drills/range-updating-v1.js'
 import { createRangeUpdatingSession, loadRangeUpdatingState, recordRangeUpdatingAnswer } from '../src/utils/training/rangeUpdatingTraining.js'
 
@@ -44,6 +54,154 @@ assert.equal(loadPreflopTrainingState().skillMistakes.reason.length, 0)
 assert.equal(loadPreflopTrainingState().skillMistakes.variation.length, 1)
 recordPreflopReasoningAnswer(preflopHand, { id: 'variation', isCorrect: true, selectedId: 'recheck' })
 assert.equal(loadPreflopTrainingState().mistakeHands.length, 0)
+
+assert.equal(getActionLabel('raise', 'zh'), '加注 2.5x')
+assert.equal(getActionLabel('limp', 'zh-CN'), '跛入')
+assert.equal(getActionLabel('fold', 'en'), 'Fold')
+const todaysDecisionSource = fs.readFileSync(
+  new URL('../src/components/lobby/TodaysDecision.vue', import.meta.url),
+  'utf8'
+)
+assert.ok(todaysDecisionSource.includes('actionLabel(action.id)'))
+assert.ok(todaysDecisionSource.includes('getActionLabel(action, uiLocale.value)'))
+assert.ok(!todaysDecisionSource.includes('{{ action.label }}'))
+for (const binding of ['sessionCompleteTitle', 'pendingActionCount', 'startPendingActionSession']) {
+  assert.ok(todaysDecisionSource.includes(binding), `TodaysDecision template must retain ${binding}`)
+}
+assert.ok(todaysDecisionSource.includes('const sessionCompleteTitle = computed'))
+assert.ok(todaysDecisionSource.includes('const pendingActionCount = computed'))
+assert.ok(todaysDecisionSource.includes('const startPendingActionSession = () =>'))
+assert.ok(todaysDecisionSource.includes('count: Math.min(PREFLOP_SESSION_HAND_COUNT, latestState.pendingActionHands.length)'))
+for (const key of ['noPendingCandidates', 'pendingSummary', 'reanswerPending']) {
+  const matches = todaysDecisionSource.match(new RegExp(`${key}:`, 'g')) || []
+  assert.equal(matches.length, 2, `expected zh/en copy for ${key}`)
+}
+
+const actionIds = ['raise', 'limp', 'fold']
+const frequencyKeys = ['raiseFrequency', 'limpFrequency', 'foldFrequency']
+const mixEntry = HU_BTN_RFI_100BB_V1.find((entry) => {
+  const frequencies = frequencyKeys.map((key) => entry[key])
+  const highest = Math.max(...frequencies)
+  return frequencies.some((frequency) => frequency > 0 && frequency < highest)
+})
+assert.ok(mixEntry, 'Snapshot must include at least one positive lower-frequency mix action')
+const mixFrequencies = frequencyKeys.map((key) => mixEntry[key])
+const mixHighestFrequency = Math.max(...mixFrequencies)
+const mixActionIndex = mixFrequencies.findIndex((frequency) => (
+  frequency > 0 && frequency < mixHighestFrequency
+))
+const mixAction = actionIds[mixActionIndex]
+const mixFrequency = mixFrequencies[mixActionIndex]
+const mixHand = createPreflopSession({ seed: 7, handPool: [mixEntry.hand], count: 1 }).hands[0]
+const mixEvaluation = evaluatePreflopAction(mixHand, mixAction)
+assert.equal(mixEvaluation.alignment, 'acceptable_mix')
+assert.equal(mixEvaluation.isMistakeCandidate, false, 'A positive lower-frequency mix action is not an outside-mix mistake')
+
+values.delete(PREFLOP_TRAINING_STORAGE_KEY)
+recordPreflopReasoningAnswer(mixHand, { id: 'reason', isCorrect: false, selectedId: 'guarantee' })
+recordPreflopTrainingAnswer(mixHand, mixEvaluation)
+let preflopState = loadPreflopTrainingState()
+assert.deepEqual(preflopState.skillMistakes.action, [])
+assert.deepEqual(preflopState.skillMistakes.reason, [mixEntry.hand], 'Acceptable mix must preserve a reasoning mistake')
+assert.ok(preflopState.mistakeHands.includes(mixEntry.hand))
+recordPreflopReasoningAnswer(mixHand, { id: 'reason', isCorrect: true, selectedId: 'reference' })
+assert.deepEqual(loadPreflopTrainingState().mistakeHands, [])
+
+values.delete(PREFLOP_TRAINING_STORAGE_KEY)
+assert.deepEqual(recordPreflopTrainingAnswer(mixHand, mixEvaluation).mistakeHands, [])
+
+const deviationEntry = HU_BTN_RFI_100BB_V1.find((entry) => entry.raiseFrequency === 0)
+assert.ok(deviationEntry, 'Snapshot must include a zero-frequency raise for deviation checks')
+const deviationHand = createPreflopSession({ seed: 8, handPool: [deviationEntry.hand], count: 1 }).hands[0]
+const deviationEvaluation = evaluatePreflopAction(deviationHand, 'raise')
+assert.equal(deviationEvaluation.alignment, 'baseline_deviation')
+assert.equal(deviationEvaluation.isMistakeCandidate, true)
+values.delete(PREFLOP_TRAINING_STORAGE_KEY)
+recordPreflopTrainingAnswer(deviationHand, deviationEvaluation)
+assert.deepEqual(loadPreflopTrainingState().skillMistakes.action, [deviationEntry.hand])
+
+const ambiguousHand = HU_BTN_RFI_100BB_V1.find((entry) => (
+  entry.hand !== mixEntry.hand && entry.hand !== deviationEntry.hand
+)).hand
+values.delete(PREFLOP_TRAINING_STORAGE_KEY)
+localStorage.setItem(PREFLOP_TRAINING_STORAGE_KEY, JSON.stringify({
+  storageVersion: 1,
+  rangeVersion: HU_BTN_RFI_RANGE_VERSION,
+  recentAnswers: [
+    {
+      hand: mixEntry.hand,
+      userAction: mixAction,
+      userActionFrequency: mixFrequency,
+      followsPrimaryTendency: false,
+      alignment: 'acceptable_mix'
+    },
+    {
+      hand: deviationEntry.hand,
+      userAction: 'raise',
+      userActionFrequency: 0,
+      followsPrimaryTendency: false,
+      alignment: 'baseline_deviation'
+    },
+    {
+      hand: mixEntry.hand,
+      skill: 'reason',
+      isCorrect: false,
+      selectedId: 'guarantee'
+    }
+  ],
+  mistakeHands: [mixEntry.hand, deviationEntry.hand, ambiguousHand],
+  skillMistakes: {
+    action: [mixEntry.hand, deviationEntry.hand, ambiguousHand],
+    reason: [mixEntry.hand],
+    variation: []
+  }
+}))
+preflopState = loadPreflopTrainingState()
+assert.deepEqual(preflopState.skillMistakes.action, [deviationEntry.hand], 'Legacy action mistakes must require recent evidence')
+assert.deepEqual(preflopState.pendingActionHands, [ambiguousHand], 'Unsupported legacy action mistakes must be queued for re-answer')
+assert.deepEqual(preflopState.skillMistakes.reason, [mixEntry.hand], 'Structured reasoning mistakes must survive action migration')
+assert.deepEqual(new Set(preflopState.mistakeHands), new Set([mixEntry.hand, deviationEntry.hand]))
+
+values.delete(PREFLOP_TRAINING_STORAGE_KEY)
+localStorage.setItem(PREFLOP_TRAINING_STORAGE_KEY, JSON.stringify({
+  storageVersion: 1,
+  rangeVersion: HU_BTN_RFI_RANGE_VERSION,
+  recentAnswers: [
+    {
+      hand: mixEntry.hand,
+      userAction: mixAction,
+      userActionFrequency: mixFrequency,
+      followsPrimaryTendency: false
+    }
+  ],
+  mistakeHands: [mixEntry.hand],
+  skillMistakes: { action: [mixEntry.hand], reason: [], variation: [] }
+}))
+assert.deepEqual(loadPreflopTrainingState().skillMistakes.action, [], 'Positive stored frequency must identify legacy acceptable mix without an alignment field')
+
+values.delete(PREFLOP_TRAINING_STORAGE_KEY)
+localStorage.setItem(PREFLOP_TRAINING_STORAGE_KEY, JSON.stringify({
+  storageVersion: 1,
+  rangeVersion: HU_BTN_RFI_RANGE_VERSION,
+  recentAnswers: [
+    {
+      hand: mixEntry.hand,
+      userAction: mixAction,
+      userActionFrequency: mixFrequency,
+      followsPrimaryTendency: false
+    },
+    {
+      hand: mixEntry.hand,
+      skill: 'reason',
+      isCorrect: false,
+      selectedId: 'guarantee'
+    }
+  ],
+  mistakeHands: [mixEntry.hand]
+}))
+preflopState = loadPreflopTrainingState()
+assert.deepEqual(preflopState.skillMistakes.action, [], 'Unstructured legacy acceptable mix must not return as an action mistake')
+assert.deepEqual(preflopState.skillMistakes.reason, [mixEntry.hand], 'Stored reasoning history must preserve legacy reasoning mistakes')
 
 assert.equal(RANGE_UPDATING_QUESTIONS.length, 12)
 assert.equal(new Set(RANGE_UPDATING_QUESTIONS.map(question => question.id)).size, 12)

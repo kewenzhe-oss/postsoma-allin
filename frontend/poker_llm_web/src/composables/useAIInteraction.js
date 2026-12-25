@@ -5,12 +5,7 @@ export function useAIInteraction(onlineStore) {
   const perceptualState = ref('idle')
   const latestAIAction = ref(null)
   let pendingSignature = null
-  let actionRevealTimer = null
   const clearActionReveal = () => {
-    if (actionRevealTimer) {
-      clearTimeout(actionRevealTimer)
-      actionRevealTimer = null
-    }
     latestAIAction.value = null
   }
   const turnSignature = () => [onlineStore.activeHand?.hand_number, onlineStore.publicState?.stage, onlineStore.publicState?.current_turn_player_id, onlineStore.heroPlayer?.chips, onlineStore.heroPlayer?.bet_in_round].join(':')
@@ -28,9 +23,9 @@ export function useAIInteraction(onlineStore) {
 
   watch(() => [onlineStore.isMyTurn, onlineStore.publicState,
     onlineStore.isGameOver, onlineStore.latestHandResult,
-    onlineStore.connectionStatus, onlineStore.absentPlayers,
-    onlineStore.rawEventLog.length], () => {
+    onlineStore.connectionStatus, onlineStore.absentPlayers], () => {
     const next = resolveState()
+    if (onlineStore.connectionStatus !== 'connected') clearActionReveal()
     if (next !== 'player_turn' || turnSignature() !== pendingSignature) pendingSignature = null
     perceptualState.value = pendingSignature === null ? next : 'submitting_action'
   }, { immediate: true, deep: true })
@@ -67,28 +62,35 @@ export function useAIInteraction(onlineStore) {
   }
 
   // Keep the latest action for display, never let an animation override whose turn it is.
-  watch(() => onlineStore.rawEventLog.length, (length, previous = 0) => {
-    const events = onlineStore.rawEventLog.slice(length < previous ? 0 : previous)
-    for (const event of events) {
+  let lastProcessedEventSeq = 0
+  watch(() => onlineStore.rawEventLog.at(-1)?.seq ?? null, (latestSeq) => {
+    if (onlineStore.rawEventLog.length === 0) {
+      lastProcessedEventSeq = 0
+      return
+    }
+    if (latestSeq !== null && latestSeq < lastProcessedEventSeq) {
+      lastProcessedEventSeq = 0
+    }
+    for (const event of onlineStore.rawEventLog) {
+      const seq = event.seq
+      if (typeof seq === 'number' && seq <= lastProcessedEventSeq) continue
       if (event.type === 'hand_started') {
         clearActionReveal()
+        if (typeof seq === 'number') lastProcessedEventSeq = seq
         continue
       }
       const actorId = event.payload?.player_id
       if (event.type === 'player_action_applied' && actorId && actorId !== onlineStore.playerId) {
-        if (actionRevealTimer) clearTimeout(actionRevealTimer)
         latestAIAction.value = {
           action: event.payload.action,
-          amount: event.payload.action === 'RAISE' ? event.payload.bet_in_round : event.payload.amount,
+          amount: event.payload.amount,
+          raiseTo: Number.isFinite(event.payload.raise_to) ? event.payload.raise_to : null,
           isAi: isAI(actorId),
           displayName: event.payload.display_name || null,
           reasoning: null
         }
-        actionRevealTimer = setTimeout(() => {
-          latestAIAction.value = null
-          actionRevealTimer = null
-        }, 2800)
       }
+      if (typeof seq === 'number') lastProcessedEventSeq = seq
     }
   })
 

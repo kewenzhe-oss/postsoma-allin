@@ -1,3 +1,4 @@
+import { createSeededRandom, hashSeed, shuffle } from './random.js'
 import {
   HU_BTN_RFI_100BB_V1,
   HU_BTN_RFI_100BB_V1_BY_HAND,
@@ -20,36 +21,6 @@ const SUITS = Object.freeze([
   Object.freeze({ code: 'd', symbol: '♦', name: 'diamonds', isRed: true }),
   Object.freeze({ code: 'c', symbol: '♣', name: 'clubs', isRed: false })
 ])
-
-const hashSeed = (value) => {
-  const text = String(value)
-  let hash = 2166136261
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
-  return hash >>> 0
-}
-
-const createSeededRandom = (seed) => {
-  let state = hashSeed(seed)
-  return () => {
-    state += 0x6D2B79F5
-    let value = state
-    value = Math.imul(value ^ (value >>> 15), value | 1)
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-const shuffle = (items, random) => {
-  const copy = [...items]
-  for (let index = copy.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(random() * (index + 1))
-    ;[copy[index], copy[swapIndex]] = [copy[swapIndex], copy[index]]
-  }
-  return copy
-}
 
 const toCard = (rank, suit) => Object.freeze({
   rank,
@@ -182,10 +153,12 @@ export const evaluatePreflopAction = (trainingHand, action) => {
     followsPrimaryTendency,
     isInMix,
     alignment,
-    isMistakeCandidate: !followsPrimaryTendency
+    isMistakeCandidate: alignment === 'baseline_deviation'
   })
 }
 
-export const getActionLabel = (action) => (
-  PREFLOP_TRAINING_ACTIONS.find(({ id }) => id === action)?.label || action
-)
+export const getActionLabel = (action, locale = 'en') => {
+  const item = PREFLOP_TRAINING_ACTIONS.find(({ id }) => id === action)
+  if (!item) return action
+  return String(locale).toLowerCase().startsWith('zh') ? item.labelZh : item.label
+}

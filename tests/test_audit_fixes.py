@@ -171,6 +171,14 @@ def test_ai_action_parser_cot_safety():
     assert res4.action == "RAISE"
     assert res4.amount == 60
     assert res4.parse_status == "json_ok"
+    assert res4.confidence_reported is False
+
+    res5 = parse_response(
+        '{"action":"CALL","confidence":0.82,"reason":"Good price"}',
+        available,
+    )
+    assert res5.confidence == 0.82
+    assert res5.confidence_reported is True
 
 
 def test_awarded_pot_non_zero_on_showdown():
@@ -255,17 +263,18 @@ def test_staged_all_in_runout():
     assert adapter.table.stage == GameStage.SHOWDOWN
     assert any(e.type == "hand_finished" for e in events_showdown)
     assert adapter.can_advance_street() is False
-def test_provider_endpoint_resolution_is_shared():
-    from online.ai_providers import PROVIDER_ALLOWLIST, resolve_endpoint
-    from online.routes import _resolve_endpoint
+def test_approved_provider_endpoint_resolution(monkeypatch):
+    from online.ai_providers import resolve_provider_endpoint
+
+    monkeypatch.setenv('BYOK_ALLOWED_HOSTS', 'example.test')
     for provider, base, expected in [
         ('gemini', 'https://example.test/v1beta', 'https://example.test/v1beta/models/model-name:generateContent'),
         ('gemini', 'https://example.test/v1beta/models/{model}:generateContent', 'https://example.test/v1beta/models/model-name:generateContent'),
         ('custom', 'https://example.test/v1', 'https://example.test/v1/chat/completions'),
+        ('custom', 'https://example.test/openai/deployments/model/chat/completions?api-version=2024-10-21',
+         'https://example.test/openai/deployments/model/chat/completions?api-version=2024-10-21'),
     ]:
-        info = PROVIDER_ALLOWLIST[provider]
-        assert resolve_endpoint(info, 'model-name', base)[0] == expected
-        assert _resolve_endpoint(info, 'model-name', base)[0] == expected
+        assert resolve_provider_endpoint(provider, 'model-name', base)[0] == expected
 
 
 def test_all_in_runout_cannot_start_another_hand_early():

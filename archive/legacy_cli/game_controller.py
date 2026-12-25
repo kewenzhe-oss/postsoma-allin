@@ -6,9 +6,9 @@ import time
 import uuid
 from typing import List, Dict, Any, Optional
 from poker_engine import PokerTable, Player, GameStage, Action
-from ai_player import AIPlayer, LLMPlayer
+from .ai_player import AIPlayer, LLMPlayer
 from game_info import GameInfoState
-from game_logger import GameLogger, PlayerActionLog
+from .game_logger import GameLogger, PlayerActionLog
 
 
 class GameController:
@@ -64,7 +64,7 @@ class GameController:
         recent_actions = [action for action in self.table.action_history if
                           action.hand_number == self.table.hand_number]
         # 计算最小加注额
-        min_raise = max(self.table.big_blind, self.table.current_bet * 2)
+        min_raise = max(self.table.big_blind, self.table.current_bet + self.table.last_full_raise)
         game_state = GameInfoState(
             hand=current_player.hand,
             community_cards=self.table.community_cards,

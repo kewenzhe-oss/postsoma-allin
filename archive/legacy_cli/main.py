@@ -5,8 +5,8 @@ import os
 from typing import List
 from dotenv import load_dotenv
 
-from ai_player import AIPlayer, OpenAiLLMUser, AnthropicLLMUser
-from game_controller import GameController
+from .ai_player import AIPlayer, OpenAiLLMUser, AnthropicLLMUser
+from .game_controller import GameController
 
 # 加载环境变量
 load_dotenv()

@@ -10,11 +10,13 @@
 
     <ol class="framework-flow" :aria-label="copy.flowLabel">
       <li v-for="(step, index) in steps" :id="step.id" :key="step.id" class="framework-step">
-        <div class="step-marker" aria-hidden="true">
-          <span>{{ String(index + 1).padStart(2, '0') }}</span>
+        <div class="step-head">
+          <div class="step-marker" aria-hidden="true">
+            <span>{{ String(index + 1).padStart(2, '0') }}</span>
+          </div>
+          <span class="step-name">{{ step.name }}</span>
         </div>
         <div class="step-copy">
-          <span class="step-name">{{ step.name }}</span>
           <h3>{{ step.question }}</h3>
           <p>{{ step.detail }}</p>
         </div>
@@ -22,9 +24,11 @@
     </ol>
 
     <p class="framework-note">
-      <strong>Hand → Context → Range → Price → Risk → Decision</strong>
+      <strong translate="no">Hand → Context → Range → Price → Risk → Decision</strong>
       <span>{{ copy.note }}</span>
     </p>
+
+    <slot name="example" />
   </section>
 </template>
 
@@ -54,11 +58,11 @@ const COPY = Object.freeze({
     flowLabel: '手牌、局面、范围、价格、风险决策流程',
     note: '先把已知、假设与不确定性分开，再寻找参考答案。',
     steps: Object.freeze([
-      { id: 'hand', name: '手牌（Hand）', question: '我拿到什么？', detail: '先看当前牌力、改善可能、阻断牌与翻后潜力。' },
-      { id: 'context', name: '局面（Context）', question: '我处于什么局面？', detail: '确认位置、有效筹码、底池状态与前序行动。' },
-      { id: 'range', name: '手牌范围（Range）', question: '我与对手可能有什么？', detail: '用组合与频率思考，不只问一手牌强不强。' },
-      { id: 'price', name: '价格（Price）', question: '这个价格要求什么？', detail: '建立最终底池，再判断继续投入需要的门槛。' },
-      { id: 'risk', name: '风险（Risk）', question: '哪些风险会让判断失真？', detail: '检查信息缺口、脏 outs、抽水（rake）、未来投入与结果偏差。' }
+      { id: 'hand', name: '手牌', question: '我拿到什么？', detail: '先看当前牌力、听牌潜力与阻断牌。' },
+      { id: 'context', name: '局面', question: '我处于什么局面？', detail: '确认位置、有效筹码、底池与前序行动。' },
+      { id: 'range', name: '范围', question: '双方可能有什么？', detail: '用组合与频率思考，不只看单手牌强弱。' },
+      { id: 'price', name: '价格', question: '这个价格要求什么？', detail: '先算最终底池，再看继续投入的门槛。' },
+      { id: 'risk', name: '风险', question: '哪些因素会干扰判断？', detail: '检查信息缺口、脏\u00A0outs、抽水与结果偏差。' }
     ])
   })
 })
@@ -81,32 +85,35 @@ const steps = computed(() => copy.value.steps)
 }
 
 .framework-header {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  align-items: end;
-  gap: clamp(1rem, 4vw, 3rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
 }
 
 .section-kicker {
   color: var(--accent-primary);
   font-size: var(--font-size-meta);
-  font-weight: 850;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
 .framework-header h2 {
   margin-top: 0.3rem;
   color: var(--text-primary);
-  font-size: clamp(1.35rem, 3vw, 1.85rem);
-  font-weight: 850;
-  line-height: 1.15;
+  font-size: clamp(1.35rem, 2.4vw, 1.75rem);
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
 .framework-header p {
+  max-width: 42rem;
   color: var(--text-secondary);
-  font-size: 0.88rem;
-  line-height: 1.6;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  text-wrap: pretty;
 }
 
 .framework-flow {
@@ -120,14 +127,22 @@ const steps = computed(() => copy.value.steps)
 
 .framework-step {
   min-width: 0;
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr);
-  gap: 0.65rem;
-  padding: 0.85rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.95rem 0.9rem;
   background: rgba(7, 5, 4, 0.36);
   border-block: 1px solid var(--border-subtle);
   border-right: 1px solid var(--border-subtle);
   position: relative;
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .framework-step:first-child {
@@ -140,8 +155,9 @@ const steps = computed(() => copy.value.steps)
 }
 
 .step-marker {
-  width: 30px;
-  height: 30px;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -149,32 +165,35 @@ const steps = computed(() => copy.value.steps)
   background: var(--accent-primary-strong);
   border-radius: 50%;
   font-family: var(--font-family-mono);
-  font-size: 0.68rem;
-  font-weight: 900;
+  font-size: var(--text-xs);
+  font-weight: 700;
 }
 
 .step-name {
   display: block;
+  min-width: 0;
   color: var(--accent-primary-strong);
-  font-size: 0.68rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
   letter-spacing: 0.04em;
+  line-height: 1.25;
   text-transform: uppercase;
 }
 
 .step-copy h3 {
-  margin-top: 0.28rem;
+  margin-top: 0;
   color: var(--text-primary);
-  font-size: 0.9rem;
-  font-weight: 850;
-  line-height: 1.35;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 .step-copy p {
   margin-top: 0.35rem;
-  color: var(--text-tertiary);
-  font-size: 0.72rem;
-  line-height: 1.5;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  text-wrap: pretty;
 }
 
 .framework-note {
@@ -184,7 +203,7 @@ const steps = computed(() => copy.value.steps)
   gap: 0.35rem 1rem;
   margin-top: 0.85rem;
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -193,30 +212,23 @@ const steps = computed(() => copy.value.steps)
   font-family: var(--font-family-mono);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .framework-flow {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.65rem;
   }
 
-  .framework-step {
-    border: 1px solid var(--border-subtle);
-    border-bottom: 0;
-  }
-
-  .framework-step:first-child {
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
-  }
-
+  .framework-step,
+  .framework-step:first-child,
   .framework-step:last-child {
-    border-bottom: 1px solid var(--border-subtle);
-    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    border: 1px solid var(--hairline-border);
+    border-radius: var(--radius-md);
   }
 }
 
-@media (max-width: 700px) {
-  .framework-header {
+@media (max-width: 560px) {
+  .framework-flow {
     grid-template-columns: 1fr;
-    align-items: start;
   }
 }
 

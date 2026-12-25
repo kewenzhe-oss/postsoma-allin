@@ -1,52 +1,28 @@
 <template>
-  <div class="shared-play-entry">
-  <p class="shared-title">{{ isZh ? '同一张牌桌 · 选择对手' : 'One table · Choose your opponent' }}</p>
-  <div
-    class="mode-selector"
-    :class="{ compact, 'with-quick-practice': showQuickPractice }"
-  >
-    <button
-      v-if="showQuickPractice"
-      type="button"
-      class="mode-card quick-card"
-      :aria-label="copy.quickAria"
-      disabled
-    >
-      <div class="card-content">
-        <div class="icon-wrapper quick-icon">
-          <span class="mode-icon">BOT</span>
-        </div>
-        <span class="mode-kicker">{{ copy.quickKicker }}</span>
-        <span class="mode-title" role="heading" :aria-level="headingLevel">{{ copy.quickTitle }}</span>
-        <p>{{ copy.quickDetail }}</p>
-        <span class="mode-cta coming-soon">{{ copy.comingSoon }}</span>
-      </div>
-    </button>
-
-    <button class="mode-card hvh-card" :aria-label="copy.friendAria" @click="$emit('select-mode', 'hvh')">
+  <div class="mode-selector" :class="{ compact }">
+    <button type="button" class="mode-card hvh-card" :aria-label="copy.friendAria" @click="$emit('select-mode', 'hvh')">
       <div class="card-content">
         <div class="icon-wrapper">
           <span class="mode-icon">2P</span>
         </div>
-          <span class="mode-kicker">{{ copy.friendKicker }}</span>
-          <span class="mode-title" role="heading" :aria-level="headingLevel">{{ copy.friendTitle }}</span>
+        <span class="mode-kicker">{{ copy.friendKicker }}</span>
+        <span class="mode-title" role="heading" :aria-level="headingLevel">{{ copy.friendTitle }}</span>
         <p>{{ copy.friendDetail }}</p>
         <span class="mode-cta">{{ copy.friendCta }}</span>
       </div>
     </button>
-    
-    <button class="mode-card ai-card" :aria-label="copy.aiAria" @click="$emit('select-mode', 'hva')">
+
+    <button type="button" class="mode-card ai-card" :aria-label="copy.aiAria" @click="$emit('select-mode', 'hva')">
       <div class="card-content">
         <div class="icon-wrapper ai-icon">
           <span class="mode-icon">AI</span>
         </div>
-          <span class="mode-kicker">{{ copy.aiKicker }}</span>
+        <span class="mode-kicker">{{ copy.aiKicker }}</span>
         <span class="mode-title" role="heading" :aria-level="headingLevel">{{ copy.aiTitle }} <span class="beta-badge">BYOK</span></span>
         <p>{{ copy.aiDetail }}</p>
         <span class="mode-cta">{{ copy.aiCta }}</span>
       </div>
     </button>
-  </div>
   </div>
 </template>
 
@@ -56,10 +32,6 @@ import { isZh } from '@/i18n/locale.js'
 
 defineProps({
   compact: {
-    type: Boolean,
-    default: false
-  },
-  showQuickPractice: {
     type: Boolean,
     default: false
   },
@@ -74,56 +46,40 @@ defineEmits(['select-mode'])
 
 const copy = computed(() => isZh.value
   ? {
-      quickAria: '规则 Bot 快速练习即将推出',
-      quickKicker: '规则 Bot · 快速练习',
-      quickTitle: '快速练习',
-      quickDetail: '当前版本没有可复用的轻量本地规则 Bot。这条无需 API 的练习路径即将推出。',
-      comingSoon: '即将推出',
       friendAria: '打开私人房间设置',
-      friendKicker: '私人双人对局',
+      friendKicker: '私人双人桌',
       friendTitle: '和朋友对局',
-      friendDetail: '创建或加入私人双人牌桌，与朋友实时对局。',
+      friendDetail: '创建房间分享链接，在真实牌局中演练五问思考。',
       friendCta: '创建或加入房间',
-      aiAria: '打开 BYOK AI 对局设置',
-      aiKicker: '双人对局 · BYOK',
-      aiTitle: '与 AI 对局',
-      aiDetail: '连接自己的 AI，在相同规则与操作下进行双人对局。',
-      aiCta: '设置 AI 对局'
+      aiAria: '打开自带 API 密钥（BYOK）AI 对局设置',
+      aiKicker: '自备 API 密钥',
+      aiTitle: '和自己的 AI 对局',
+      aiDetail: '填入端点与模型密钥，随时单挑实验并复盘 AI 思路。',
+      aiCta: '配置并开始'
     }
   : {
-      quickAria: 'Quick Practice rule bot is coming soon',
-      quickKicker: 'RULE BOT · QUICK PRACTICE',
-      quickTitle: 'Quick Practice',
-      quickDetail: 'No lightweight local rule bot exists in this build. This no-API practice path is coming soon.',
-      comingSoon: 'Coming soon',
       friendAria: 'Open private room setup',
-      friendKicker: 'FREE PLAY · NO VERIFIED TRAINING SCORE',
+      friendKicker: 'PRIVATE 1V1 TABLE',
       friendTitle: 'Play with a Friend',
-      friendDetail: 'Use the five questions at a private 1v1 table. Your friend and one hand result are not training judges.',
+      friendDetail: 'Create a private room, share the link, and practice the five questions live.',
       friendCta: 'Host or join',
-      aiAria: 'Open BYOK AI match setup',
-      aiKicker: 'FREE PLAY · AI SANDBOX · BYOK',
+      aiAria: 'Open Bring Your Own API Key (BYOK) AI match setup',
+      aiKicker: 'BRING YOUR OWN KEY',
       aiTitle: 'Practice with your AI',
-      aiDetail: 'Bring your own key and experiment against an LLM opponent. No verified training score; AI is not the training judge.',
+      aiDetail: 'Connect your own endpoint and model key to play heads-up and review AI notes.',
       aiCta: 'Set up AI match'
     })
 </script>
 
 <style scoped>
-.shared-play-entry { padding:clamp(1rem,3vw,2rem); border:1px solid var(--border-strong); border-radius:var(--radius-xl); background:var(--bg-panel-solid); }
-.shared-title { color:var(--accent-primary); margin:0 0 1rem; font-weight:700; }
 .mode-selector {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   justify-content: center;
-  gap: clamp(1rem, 3vw, 1.5rem);
+  gap: clamp(1rem, 3vw, 1.25rem);
   max-width: 920px;
   margin: 0 auto;
   width: 100%;
-}
-
-.mode-selector.with-quick-practice {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .mode-card {
@@ -135,7 +91,7 @@ const copy = computed(() => isZh.value
   border-radius: var(--radius-xl);
   padding: clamp(1.2rem, 3vw, 1.6rem);
   cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition: transform 0.2s var(--ease-apple), border-color 0.2s ease, box-shadow 0.2s ease;
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
@@ -157,27 +113,29 @@ const copy = computed(() => isZh.value
   opacity: 0.75;
 }
 
-.mode-card:hover {
-  transform: translateY(-6px);
-  box-shadow: var(--shadow-lg);
-  border-color: var(--border-strong);
+.mode-card:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
-.mode-card:disabled {
-  cursor: not-allowed;
-}
+@media (hover: hover) and (pointer: fine) {
+  .mode-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--specular-top), var(--shadow-lg);
+    border-color: var(--border-strong);
+  }
 
-.mode-card:hover::before {
-  transform: translateY(-8px);
-  opacity: 1;
-}
+  .mode-card:hover::before {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
 
-.hvh-card:hover {
-  border-color: rgba(180, 69, 63, 0.42);
-}
+  .hvh-card:hover {
+    border-color: rgba(180, 69, 63, 0.42);
+  }
 
-.ai-card:hover {
-  border-color: rgba(217, 173, 88, 0.42);
+  .ai-card:hover {
+    border-color: rgba(217, 173, 88, 0.42);
+  }
 }
 
 .hvh-card::before {
@@ -186,27 +144,6 @@ const copy = computed(() => isZh.value
 
 .ai-card::before {
   background: radial-gradient(ellipse at center, rgba(217, 173, 88, 0.2), transparent 62%);
-}
-
-.quick-card {
-  border-style: dashed;
-  box-shadow: none;
-  opacity: 0.78;
-}
-
-.quick-card::before {
-  background: radial-gradient(ellipse at center, rgba(31, 122, 79, 0.18), transparent 62%);
-}
-
-.quick-card:hover {
-  transform: none;
-  border-color: var(--border-subtle);
-  box-shadow: none;
-}
-
-.quick-card:hover::before,
-.quick-card:hover .icon-wrapper {
-  transform: none;
 }
 
 .card-content {
@@ -239,17 +176,17 @@ const copy = computed(() => isZh.value
 
 .mode-icon {
   color: var(--text-primary);
-  font-size: 1.2rem;
-  font-weight: 900;
+  font-size: var(--text-lg);
+  font-weight: 700;
   letter-spacing: 0.04em;
 }
 
 .mode-kicker {
   color: var(--text-tertiary);
   font-size: var(--font-size-meta);
-  font-weight: 800;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: var(--tracking-caps);
   margin-bottom: 0.45rem;
 }
 
@@ -257,7 +194,7 @@ const copy = computed(() => isZh.value
   font-size: clamp(1.45rem, 3vw, 1.75rem);
   color: var(--text-primary);
   margin: 0 0 0.85rem 0;
-  font-weight: 820;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -269,17 +206,17 @@ p {
   color: var(--text-secondary);
   line-height: 1.6;
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--text-base);
   max-width: 30ch;
 }
 
 .beta-badge {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   background: rgba(217, 173, 88, 0.12);
   color: var(--accent-turn);
   padding: 0.22rem 0.5rem;
   border-radius: var(--radius-pill);
-  font-weight: 800;
+  font-weight: 700;
   vertical-align: middle;
   border: 1px solid rgba(217, 173, 88, 0.26);
 }
@@ -287,13 +224,9 @@ p {
 .mode-cta {
   margin-top: auto;
   color: var(--text-primary);
-  font-size: 0.94rem;
-  font-weight: 800;
+  font-size: var(--text-base);
+  font-weight: 700;
   padding-top: 1.35rem;
-}
-
-.coming-soon {
-  color: var(--text-tertiary);
 }
 
 .mode-selector.compact .mode-card {
@@ -309,29 +242,23 @@ p {
 }
 
 .mode-selector.compact .mode-icon {
-  font-size: 0.95rem;
+  font-size: var(--text-base);
 }
 
 .mode-selector.compact .mode-title {
   margin-bottom: 0.6rem;
-  font-size: 1.08rem;
+  font-size: var(--text-lg);
 }
 
 .mode-selector.compact p {
   max-width: none;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
 .mode-selector.compact .mode-cta {
   padding-top: 0.9rem;
-  font-size: 0.78rem;
-}
-
-@media (max-width: 900px) {
-  .mode-selector.with-quick-practice {
-    grid-template-columns: 1fr;
-  }
+  font-size: var(--text-sm);
 }
 
 @media (max-width: 760px) {

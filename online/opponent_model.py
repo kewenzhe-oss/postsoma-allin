@@ -119,9 +119,6 @@ class OpponentModelTracker:
             self._check_count += 1
         elif action_upper == "FOLD":
             self._fold_count += 1
-            if self._last_ai_raised_this_hand:
-                self._fold_to_raise_count += 1
-                self._last_ai_raised_this_hand = False
         elif action_upper in ("ALL_IN", "ALL-IN"):
             self._all_in_count += 1
 
@@ -153,8 +150,8 @@ class OpponentModelTracker:
             if opp_won_exclusively:
                 self._showdown_win_count += 1
 
-            # Track bluff frequency at showdown when opponent took an aggressive line
-            if self._postflop_aggressive_this_hand or self._aggressive_this_hand:
+            # Track bluff frequency at showdown when opponent took a postflop aggressive line
+            if self._postflop_aggressive_this_hand:
                 self._aggressive_showdown_count += 1
                 opp_hand_name = ""
                 if showdown_info and isinstance(showdown_info.get("players"), list):
@@ -162,7 +159,9 @@ class OpponentModelTracker:
                     if opp_sd:
                         opp_hand_name = str(opp_sd.get("hand_name") or opp_sd.get("hand_description") or "").lower()
                 is_air = "high card" in opp_hand_name or "高牌" in opp_hand_name
-                if is_air or (self._postflop_aggressive_this_hand and not opp_won_exclusively and self.player_id not in winner_ids):
+                # Only a genuinely unimproved hand counts as a bluff. Losing a
+                # value bet to a better hand is not evidence of bluffing.
+                if is_air:
                     self._bluff_showdown_count += 1
 
     def add_note(self, note: str):
@@ -353,12 +352,12 @@ def _compute_adaptation_guidance(
 ) -> str:
     """Produce concise tactical adjustments based on observed player style."""
     tips: List[str] = []
-    if bluff_showdowns >= 1 or (river_aggression >= 2 and aggression >= 0.5):
+    if bluff_showdowns >= 2 or (river_aggression >= 3 and aggression >= 0.5):
         tips.append("Opponent bluffs / applies heavy river pressure -> widen bluff-catching calls with medium-strength made hands and trap with strong hands.")
-    if pressure_opps >= 2 and (fold_to_raise / pressure_opps) >= 0.65:
+    if pressure_opps >= 4 and (fold_to_raise / pressure_opps) >= 0.65:
         tips.append("Opponent folds often to aggression -> increase continuation bets and positional steals.")
-    elif looseness >= 0.6 and aggression < 0.35 and total_actions >= 3:
+    elif looseness >= 0.6 and aggression < 0.35 and total_actions >= 12:
         tips.append("Opponent is a loose-passive caller -> avoid pure bluffs and value-bet thinner with top/middle pair.")
-    elif looseness <= 0.35 and aggression >= 0.5 and total_actions >= 4:
+    elif looseness <= 0.35 and aggression >= 0.5 and total_actions >= 12:
         tips.append("Opponent is tight-aggressive -> respect large raises unless holding strong equity.")
     return " ".join(tips)

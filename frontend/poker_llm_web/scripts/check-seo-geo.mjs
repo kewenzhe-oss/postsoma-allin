@@ -9,8 +9,11 @@ import {
   PUBLIC_ROUTES,
   SITE_ORIGIN,
   SITE_URL,
-  SOURCE_REPOSITORY_URL
+  SOURCE_REPOSITORY_URL,
+  buildHomeStructuredData
 } from '../src/seo/siteMetadata.js'
+import { POT_ODDS_DRILL_VERSION } from '../src/training/drills/pot-odds-v1.js'
+import { POT_ODDS_CATALOG_VERSION, POT_ODDS_QUESTION_CATALOG } from '../src/training/drills/pot-odds-catalog-v2.js'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const rootDir = resolve(scriptDir, '..')
@@ -39,7 +42,7 @@ const controlledText = [indexHtml, robots, sitemap, llms, llmsFull, router, abou
 for (const staleOrigin of ['postsoma-allin.com', 'prayselah.org']) {
   assert(!controlledText.includes(staleOrigin), `stale origin remains: ${staleOrigin}`)
 }
-const staleSourceRepository = ['github.com', 'kewenzhe-oss', 'postsoma-allin'].join('/')
+const staleSourceRepository = ['github.com', 'postsoma-2050', 'Poker'].join('/')
 assert(!controlledText.includes(staleSourceRepository), 'stale source repository remains')
 
 assert(indexHtml.includes(`<link rel="canonical" href="${SITE_URL}"`), 'home canonical is missing or incorrect')
@@ -75,6 +78,12 @@ if (jsonLd) {
   for (const type of ['Organization', 'WebSite', 'SoftwareApplication', 'WebPage', 'HowTo']) {
     assert(graph.some((item) => item?.['@type'] === type), `home JSON-LD is missing ${type}`)
   }
+  const indexSoftware = graph.find((item) => item?.['@type'] === 'SoftwareApplication')
+  const metaSoftware = buildHomeStructuredData('en')['@graph'].find((item) => item?.['@type'] === 'SoftwareApplication')
+  assert(
+    JSON.stringify(indexSoftware?.featureList || []) === JSON.stringify(metaSoftware?.featureList || []),
+    'index.html SoftwareApplication.featureList must match siteMetadata.js buildHomeStructuredData("en")'
+  )
 }
 
 const robotGroups = robots.split(/\n\s*\n/).filter((block) => /^User-agent:/m.test(block))
@@ -101,9 +110,14 @@ for (const requiredUrl of [SITE_URL, ABOUT_URL, `${SITE_ORIGIN}/llms-full.txt`, 
 }
 assert(llms.includes(SOURCE_REPOSITORY_URL), 'llms.txt source repository is incorrect')
 assert(llmsFull.includes(SOURCE_REPOSITORY_URL), 'llms-full.txt source repository is incorrect')
-for (const requiredBoundary of ['hu-btn-rfi-100bb-v1', 'baseline-v1', 'pot-odds-v1', 'not solver-calibrated', 'stated exercise assumption']) {
+for (const requiredBoundary of ['hu-btn-rfi-100bb-v1', 'baseline-v1', POT_ODDS_DRILL_VERSION, POT_ODDS_CATALOG_VERSION, 'not solver-calibrated', 'stated exercise assumption']) {
   assert(llmsFull.toLowerCase().includes(requiredBoundary.toLowerCase()), `llms-full.txt is missing boundary: ${requiredBoundary}`)
 }
+for (const file of [llms, llmsFull]) {
+  assert(file.includes(POT_ODDS_CATALOG_VERSION), 'Price Builder catalog version is missing from the machine-readable documentation')
+  assert(new RegExp(`\\b${POT_ODDS_QUESTION_CATALOG.length}[- ]questions?\\b`).test(file), 'Price Builder catalog size has drifted')
+}
+assert(aboutView.includes('POT_ODDS_CATALOG_VERSION') && aboutView.includes('POT_ODDS_QUESTION_CATALOG.length'), 'About does not use the current Price Builder catalog')
 for (const forbidden of ['/room/', '/api/', '/ws/']) {
   const publicUrl = `${SITE_ORIGIN}${forbidden}`
   assert(!llms.includes(publicUrl) && !llmsFull.includes(publicUrl), `private URL leaked into llms files: ${publicUrl}`)

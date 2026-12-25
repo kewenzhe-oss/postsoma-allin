@@ -79,7 +79,7 @@
               :aria-pressed="evaluation?.action === action.id"
               @click="selectAction(action.id)"
             >
-              <span>{{ action.label }}</span>
+              <span>{{ actionLabel(action.id) }}</span>
               <em v-if="evaluation && followupsComplete">{{ currentHand.baseline.frequencies[action.id] }}%</em>
             </button>
           </div>
@@ -158,7 +158,7 @@
             :key="action.id"
             :class="{ dominant: currentHand.baseline.primaryActions.includes(action.id) }"
           >
-            {{ action.label }} <strong>{{ currentHand.baseline.frequencies[action.id] }}%</strong>
+            {{ actionLabel(action.id) }} <strong>{{ currentHand.baseline.frequencies[action.id] }}%</strong>
           </span>
         </div>
 
@@ -189,7 +189,7 @@
 
     <section v-else class="session-complete" aria-live="polite">
       <span class="section-kicker">{{ copy.completeKicker }}</span>
-      <h3>{{ session.mode === 'mistakes' ? copy.reviewComplete : copy.practiceComplete }}</h3>
+      <h3>{{ sessionCompleteTitle }}</h3>
       <p>{{ copy.completeBoundary }}</p>
 
       <div class="score-grid">
@@ -236,7 +236,17 @@
       />
     </section>
 
-    <p class="data-note">{{ isZh ? '尚需复习：理由' : 'Unresolved: reasons' }} {{ storageState.skillMistakes.reason.length }} · {{ isZh ? '条件变化' : 'Changed conditions' }} {{ storageState.skillMistakes.variation.length }} · {{ isZh ? '作答逐项保存在此浏览器' : 'Answers saved by skill in this browser' }}</p>
+    <div class="data-note-row">
+      <p class="data-note-copy">{{ isZh ? '尚需复习：理由' : 'Unresolved: reasons' }} {{ storageState.skillMistakes.reason.length }} · {{ isZh ? '条件变化' : 'Changed conditions' }} {{ storageState.skillMistakes.variation.length }} · {{ isZh ? '作答逐项保存在此浏览器' : 'Answers saved by skill in this browser' }}<span v-if="pendingActionCount > 0"> · {{ copy.pendingSummary(pendingActionCount) }}</span></p>
+      <button
+        v-if="pendingActionCount > 0"
+        type="button"
+        class="secondary-button pending-review-button"
+        @click="startPendingActionSession"
+      >
+        {{ copy.reanswerPending(pendingActionCount) }}
+      </button>
+    </div>
     <footer class="data-note">
       <span>{{ copy.rangeData }}: hu-btn-rfi-100bb-v1</span>
       <span>{{ copy.localRecord }}: postsoma_preflop_training_v1</span>
@@ -253,7 +263,8 @@ import { getPreflopExplanation } from '@/training/explanations/preflop-explanati
 import {
   createPreflopSession,
   evaluatePreflopAction,
-  getActionLabel
+  getActionLabel,
+  PREFLOP_SESSION_HAND_COUNT
 } from '@/utils/training/preflopTraining.js'
 import {
   loadPreflopTrainingState,
@@ -309,10 +320,13 @@ const COPY = Object.freeze({
     viewResults: 'View session results',
     nextHand: 'Next hand',
     fullRange: 'View full range',
-    reviewCandidates: 'Review action and reasoning candidates',
+    reviewCandidates: 'Review outside-mix and reasoning candidates',
     completeKicker: 'SESSION COMPLETE',
-    reviewComplete: 'Outside-mix review finished',
+    reviewComplete: 'Outside-mix and reasoning review finished',
     practiceComplete: 'Baseline practice complete',
+    noPendingCandidates: 'No pending action answers need review',
+    pendingSummary: (count) => `${count} earlier action ${count === 1 ? 'answer needs' : 'answers need'} re-answering`,
+    reanswerPending: (count) => `Re-answer pending actions (${count})`,
     completeBoundary: 'This summary measures alignment with baseline-v1’s main tendency—not poker truth and not hand results.',
     mainTendency: 'Main tendency',
     inMix: 'Supported mix',
@@ -322,7 +336,7 @@ const COPY = Object.freeze({
     rangeData: 'Range',
     localRecord: 'Local record',
     standardMode: 'Baseline practice',
-    mistakeMode: 'Outside-mix review',
+    mistakeMode: 'Outside-mix and reasoning review',
     primaryTitle: 'Matches the main tendency',
     mixedTitle: 'Supported mixed action, below the main tendency',
     deviationTitle: 'Outside this baseline mix',
@@ -359,10 +373,13 @@ const COPY = Object.freeze({
     viewResults: '查看本轮结果',
     nextHand: '再来一手',
     fullRange: '查看完整范围',
-    reviewCandidates: '复习行动与理由候选',
+    reviewCandidates: '复习范围外与理由候选',
     completeKicker: '本轮完成',
-    reviewComplete: '范围外候选复习完成',
+    reviewComplete: '范围外与理由候选复习完成',
     practiceComplete: 'Baseline 参考练习完成',
+    noPendingCandidates: '没有待重新作答的行动记录',
+    pendingSummary: (count) => `${count} 笔较早的行动记录需要重新作答`,
+    reanswerPending: (count) => `重新作答待确认行动（${count}）`,
     completeBoundary: '这里统计与 baseline-v1 主要倾向的一致程度，不代表扑克真值或单手结果。',
     mainTendency: '主要倾向',
     inMix: '混合行动可接受',
@@ -372,7 +389,7 @@ const COPY = Object.freeze({
     rangeData: '范围数据',
     localRecord: '本地记录',
     standardMode: '参考练习',
-    mistakeMode: '复习行动与理由候选',
+    mistakeMode: '范围外与理由复习',
     primaryTitle: '符合主要倾向',
     mixedTitle: 'Baseline 支持的混合行动，但不是主要倾向',
     deviationTitle: '超出当前 baseline 混合范围',
@@ -381,9 +398,12 @@ const COPY = Object.freeze({
 })
 
 const copy = computed(() => COPY[isZh.value ? 'zh' : 'en'])
+const uiLocale = computed(() => isZh.value ? 'zh' : 'en')
+const actionLabel = (action) => getActionLabel(action, uiLocale.value)
 
 const currentHand = computed(() => session.value.hands[currentIndex.value])
 const mistakeCount = computed(() => storageState.value.mistakeHands.length)
+const pendingActionCount = computed(() => storageState.value.pendingActionHands.length)
 const isLastHand = computed(() => currentIndex.value === session.value.hands.length - 1)
 const progressPercent = computed(() => {
   if (phase.value === 'intro') return 0
@@ -392,11 +412,14 @@ const progressPercent = computed(() => {
 const sessionModeLabel = computed(() => (
   session.value.mode === 'mistakes' ? copy.value.mistakeMode : copy.value.standardMode
 ))
+const sessionCompleteTitle = computed(() => (
+  session.value.mode === 'mistakes' ? copy.value.reviewComplete : copy.value.practiceComplete
+))
 const explanation = computed(() => getPreflopExplanation(currentHand.value.explanationKey))
 const localizedExplanation = computed(() => explanation.value[isZh.value ? 'zh' : 'en'])
 const primaryActionSummary = computed(() => (
   currentHand.value.baseline.primaryActions
-    .map((action) => `${getActionLabel(action)} ${currentHand.value.baseline.frequencies[action]}%`)
+    .map((action) => `${actionLabel(action)} ${currentHand.value.baseline.frequencies[action]}%`)
     .join(' / ')
 ))
 const feedbackTitle = computed(() => {
@@ -417,20 +440,18 @@ const feedbackCopy = computed(() => {
         : 'This hand has no single dominant line in baseline-v1; your choice matches one of the joint-highest frequencies.'
     }
     return isZh.value
-      ? `${getActionLabel(evaluation.value.action)} 是 baseline-v1 中最高频的倾向，频率为 ${evaluation.value.chosenFrequency}%。`
-      : `${getActionLabel(evaluation.value.action)} is the highest-frequency tendency at ${evaluation.value.chosenFrequency}% in baseline-v1.`
+      ? `${actionLabel(evaluation.value.action)} 是 baseline-v1 中最高频的倾向，频率为 ${evaluation.value.chosenFrequency}%。`
+      : `${actionLabel(evaluation.value.action)} is the highest-frequency tendency at ${evaluation.value.chosenFrequency}% in baseline-v1.`
   }
   if (evaluation.value.alignment === 'acceptable_mix') {
     return isZh.value
-      ? `${getActionLabel(evaluation.value.action)} 的频率为 ${evaluation.value.chosenFrequency}%，属于可接受混合行动，但低于主要倾向。`
-      : `${getActionLabel(evaluation.value.action)} appears at ${evaluation.value.chosenFrequency}%, so it is inside the mix but below the main tendency.`
+      ? `${actionLabel(evaluation.value.action)} 的频率为 ${evaluation.value.chosenFrequency}%，属于可接受混合行动，但低于主要倾向。`
+      : `${actionLabel(evaluation.value.action)} appears at ${evaluation.value.chosenFrequency}%, so it is inside the mix but below the main tendency.`
   }
   return isZh.value
-    ? `baseline-v1 在这里给 ${getActionLabel(evaluation.value.action)} 的频率为 0%。请把它当作复习信号，而不是绝对扑克裁决。`
-    : `baseline-v1 assigns 0% to ${getActionLabel(evaluation.value.action)} here. Treat this as a review signal, not an absolute poker verdict.`
+    ? `baseline-v1 在这里给 ${actionLabel(evaluation.value.action)} 的频率为 0%。请把它当作复习信号，而不是绝对扑克裁决。`
+    : `baseline-v1 assigns 0% to ${actionLabel(evaluation.value.action)} here. Treat this as a review signal, not an absolute poker verdict.`
 })
-
-const actionLabel = (action) => getActionLabel(action)
 
 const focusFirstAction = () => {
   nextTick(() => actionButtons.value[0]?.focus())
@@ -469,6 +490,24 @@ const startMistakeSession = () => {
     seed: Date.now(),
     mode: 'mistakes',
     handPool: latestState.mistakeHands
+  })
+  resetSessionState()
+}
+
+const startPendingActionSession = () => {
+  const latestState = loadPreflopTrainingState()
+  storageState.value = latestState
+
+  if (!latestState.pendingActionHands.length) {
+    mistakeNotice.value = copy.value.noPendingCandidates
+    return
+  }
+
+  session.value = createPreflopSession({
+    seed: Date.now(),
+    mode: 'mistakes',
+    handPool: latestState.pendingActionHands,
+    count: Math.min(PREFLOP_SESSION_HAND_COUNT, latestState.pendingActionHands.length)
   })
   resetSessionState()
 }
@@ -546,16 +585,16 @@ const advanceHand = () => {
 .feedback-eyebrow {
   color: var(--accent-primary);
   font-size: var(--font-size-meta);
-  font-weight: 850;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: var(--tracking-caps);
 }
 
 .decision-card h2 {
   margin-top: 0.35rem;
   color: var(--text-primary);
   font-size: clamp(1.45rem, 3vw, 2rem);
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .section-description {
@@ -584,15 +623,15 @@ const advanceHand = () => {
   border: 1px solid rgba(217, 173, 88, 0.24);
   border-radius: var(--radius-pill);
   padding: 0.42rem 0.72rem;
-  font-size: 0.74rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .seed-label {
   color: var(--text-tertiary);
   font-family: var(--font-family-mono);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .scenario-strip {
@@ -614,12 +653,12 @@ const advanceHand = () => {
 
 .scenario-label {
   color: var(--text-tertiary);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 
 .scenario-item strong {
   color: var(--text-primary);
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -630,7 +669,7 @@ const advanceHand = () => {
 .progress-copy {
   align-items: center;
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
 }
 
 .progress-copy strong {
@@ -676,7 +715,7 @@ const advanceHand = () => {
 .canonical-hand {
   color: var(--text-secondary);
   font-family: var(--font-family-mono);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .playing-cards {
@@ -699,7 +738,7 @@ const advanceHand = () => {
   border-radius: 10px;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
   font-family: var(--font-family-mono);
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .playing-card.red {
@@ -707,7 +746,7 @@ const advanceHand = () => {
 }
 
 .card-rank {
-  font-size: 1.35rem;
+  font-size: var(--text-xl);
   line-height: 1;
 }
 
@@ -727,13 +766,13 @@ const advanceHand = () => {
   margin-top: 0.36rem;
   color: var(--text-primary);
   font-size: clamp(1.02rem, 2vw, 1.24rem);
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .decision-prompt > p {
   margin-top: 0.18rem;
   color: var(--text-tertiary);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 .action-options {
@@ -755,8 +794,8 @@ const advanceHand = () => {
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  font-size: 0.9rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
   touch-action: manipulation;
 }
@@ -768,7 +807,7 @@ const advanceHand = () => {
 
 .action-option small {
   color: var(--text-tertiary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 
 .action-option em {
@@ -776,7 +815,7 @@ const advanceHand = () => {
   grid-row: 1 / 3;
   color: var(--text-tertiary);
   font-family: var(--font-family-mono);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   font-style: normal;
 }
 
@@ -810,7 +849,7 @@ const advanceHand = () => {
 
 .action-helper {
   margin-top: 0.5rem !important;
-  font-size: 0.72rem !important;
+  font-size: var(--text-xs) !important;
 }
 
 .action-helper.active {
@@ -828,7 +867,7 @@ const advanceHand = () => {
 .data-note,
 .mistake-notice {
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 
 .primary-button,
@@ -840,8 +879,8 @@ const advanceHand = () => {
   gap: 0.55rem;
   padding: 0.68rem 0.95rem;
   border-radius: var(--radius-md);
-  font-size: 0.86rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
   transition: transform 0.18s ease, filter 0.18s ease, border-color 0.18s ease;
   touch-action: manipulation;
 }
@@ -930,13 +969,13 @@ const advanceHand = () => {
 .feedback-facts span,
 .score-grid span {
   color: var(--text-tertiary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 
 .feedback-facts strong,
 .score-grid strong {
   color: var(--text-primary);
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -958,7 +997,7 @@ const advanceHand = () => {
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .frequency-row span.dominant {
@@ -976,21 +1015,21 @@ const advanceHand = () => {
 
 .feedback-explanation p {
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
 .feedback-explanation .english-explanation {
   margin-top: 0.22rem;
   color: var(--text-tertiary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
 }
 
 .feedback-explanation small {
   display: block;
   margin-top: 0.5rem;
   color: var(--accent-primary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -1015,7 +1054,7 @@ const advanceHand = () => {
   max-width: 68ch;
   margin: 0.45rem auto 0;
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -1035,7 +1074,7 @@ const advanceHand = () => {
   padding-top: 0.75rem;
   border-top: 1px solid var(--border-subtle);
   font-family: var(--font-family-mono);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 
 @media (max-width: 800px) {

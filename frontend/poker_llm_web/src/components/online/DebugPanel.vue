@@ -1,10 +1,16 @@
 <template>
   <div class="debug-panel" :class="{ 'is-collapsed': collapsed }">
-    <div class="debug-header" @click="collapsed = !collapsed">
-      <h4><el-icon><Warning /></el-icon> Debug View</h4>
+    <button
+      type="button"
+      class="debug-header"
+      :aria-expanded="!collapsed"
+      aria-controls="debug-panel-content"
+      @click="collapsed = !collapsed"
+    >
+      <span class="debug-title"><el-icon><Warning /></el-icon> Debug View</span>
       <el-icon><ArrowDown v-if="!collapsed" /><ArrowUp v-else /></el-icon>
-    </div>
-    <div class="debug-content" v-show="!collapsed">
+    </button>
+    <div id="debug-panel-content" class="debug-content" v-show="!collapsed">
       <div class="section">
         <h5>Private State</h5>
         <pre>{{ onlineStore.privateState }}</pre>
@@ -20,7 +26,7 @@
       <div class="section">
         <h5>AI Thoughts <span class="section-note">(summary only — no raw prompt/key)</span></h5>
         <div class="log-scroll">
-          <pre v-for="(t, i) in onlineStore.aiThoughts" :key="i" class="ai-thought-entry">Hand #{{ t.hand_number }} [{{ t.stage }}] conf={{ (t.confidence * 100).toFixed(0) }}% [{{ t.parse_status }}]
+          <pre v-for="(t, i) in onlineStore.aiThoughts" :key="i" class="ai-thought-entry">Hand #{{ t.hand_number }} [{{ t.stage }}] conf={{ t.confidence_reported ? `${(t.confidence * 100).toFixed(0)}%` : 'not reported' }} [{{ t.parse_status }}]
 {{ t.thought_summary }}
 tags: {{ (t.strategy_tags || []).join(', ') || 'none' }}</pre>
         </div>
@@ -38,6 +44,7 @@ tags: {{ (t.strategy_tags || []).join(', ') || 'none' }}</pre>
 <script setup>
 import { ref } from 'vue'
 import { useOnlineStore } from '@/stores/online'
+import { ElIcon } from 'element-plus'
 import { Warning, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 
 const onlineStore = useOnlineStore()
@@ -63,6 +70,9 @@ const collapsed = ref(true)
 .debug-header {
   padding: 1rem;
   background-color: #1A2430;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -71,8 +81,12 @@ const collapsed = ref(true)
   white-space: nowrap;
 }
 
-.debug-header h4 {
-  margin: 0;
+.debug-header:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.debug-title {
   color: #F4F1EA;
   font-size: 14px;
   display: flex;
@@ -87,7 +101,7 @@ const collapsed = ref(true)
   height: 100%;
 }
 
-.is-collapsed .debug-header h4 {
+.is-collapsed .debug-title {
   transform: rotate(180deg);
 }
 

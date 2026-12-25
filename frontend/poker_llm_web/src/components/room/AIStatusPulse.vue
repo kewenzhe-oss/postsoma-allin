@@ -1,16 +1,26 @@
 <template>
-  <div class="ai-status-pulse" role="status" aria-live="polite">
-    <div class="pulse-ring"></div>
-    <div class="pulse-ring delay"></div>
+  <div class="ai-status-pulse">
+    <div class="pulse-ring" aria-hidden="true"></div>
+    <div class="pulse-ring delay" aria-hidden="true"></div>
     <div class="status-content">
-      <span class="text">{{ isZh ? '对手正在思考' : 'Opponent is thinking' }}</span>
-      <span class="dots"><span>.</span><span>.</span><span>.</span></span>
+      <span class="text">{{ thinkingLabel }}</span>
+      <span class="dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
     </div>
   </div>
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { isZh } from '@/i18n/locale.js'
+import { useOnlineStore } from '@/stores/online'
+
+const onlineStore = useOnlineStore()
+const thinkingLabel = computed(() => {
+  if (onlineStore.roomMode === 'human_vs_ai') {
+    return isZh.value ? 'AI 正在思考' : 'AI is thinking'
+  }
+  return isZh.value ? '对手正在思考' : 'Opponent is thinking'
+})
 </script>
 <style scoped>
 .ai-status-pulse {
@@ -50,8 +60,8 @@ import { isZh } from '@/i18n/locale.js'
   align-items: center;
   gap: 0.5rem;
   color: var(--accent-turn);
-  font-weight: 850;
-  font-size: 0.9rem;
+  font-weight: 700;
+  font-size: var(--text-sm);
 }
 
 .dots span {

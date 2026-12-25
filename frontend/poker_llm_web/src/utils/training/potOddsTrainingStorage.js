@@ -1,5 +1,6 @@
 import { POT_ODDS_DRILL_VERSION } from '../../training/drills/pot-odds-v1.js'
 import { POT_ODDS_CATALOG_VERSION, POT_ODDS_QUESTION_CATALOG_BY_ID } from '../../training/drills/pot-odds-catalog-v2.js'
+import { emitTrainingStorageUpdate } from './trainingEvents.js'
 
 export const POT_ODDS_TRAINING_STORAGE_KEY = 'postsoma_pot_odds_training_v1'
 
@@ -53,6 +54,7 @@ const persist = (state) => {
   if (typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(POT_ODDS_TRAINING_STORAGE_KEY, JSON.stringify(state))
+    emitTrainingStorageUpdate()
   } catch {
     // The drill remains functional when client storage is blocked or full.
   }

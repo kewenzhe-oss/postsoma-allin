@@ -1,0 +1,5 @@
+# Dependencies for the archived CLI simulator only (not needed by online/).
+-r ../../requirements.txt
+openai>=1.0.0
+anthropic>=0.18.0
+python-dotenv>=1.0.0

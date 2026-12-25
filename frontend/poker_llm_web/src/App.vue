@@ -3,16 +3,12 @@ import PokerMascot from '@/components/common/PokerMascot.vue'
 import { computed } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import { useRoute } from 'vue-router'
-import { ElConfigProvider } from 'element-plus'
-import en from 'element-plus/es/locale/lang/en'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import { isZh, locale } from '@/i18n/locale.js'
 import { getPageSeo } from '@/seo/siteMetadata.js'
 import { usePageSeo } from '@/composables/usePageSeo.js'
 
 const route = useRoute()
-const elementLocale = computed(() => isZh.value ? zhCn : en)
 const showAppLocaleSwitcher = computed(() => route.name !== 'Room')
 const pageSeo = computed(() => getPageSeo({ routeName: route.name, locale: locale.value }))
 const utilityLink = computed(() => route.name === 'About'
@@ -23,19 +19,27 @@ usePageSeo(pageSeo)
 </script>
 
 <template>
-  <el-config-provider :locale="elementLocale">
-    <div class="app-container">
-      <div v-if="showAppLocaleSwitcher" class="app-locale-slot">
-        <RouterLink class="app-utility-link" :to="utilityLink.to">
-          {{ utilityLink.label }}
+  <div class="app-container">
+    <a class="skip-link" href="#main-content">
+      {{ isZh ? '跳至主内容' : 'Skip to main content' }}
+    </a>
+    <nav v-if="showAppLocaleSwitcher" class="app-top-bar" :aria-label="isZh ? '主导航' : 'Primary navigation'">
+      <div class="app-top-bar-inner">
+        <RouterLink class="app-brand-pill" to="/" translate="no">
+          <img src="/favicon.svg?v=2" width="22" height="22" alt="" aria-hidden="true" />
+          <span>POSTSOMA · ALLIN</span>
         </RouterLink>
-        <LocaleSwitcher />
+        <div class="app-nav-actions">
+          <RouterLink class="app-utility-link" :to="utilityLink.to">
+            {{ utilityLink.label }}
+          </RouterLink>
+          <LocaleSwitcher />
+        </div>
       </div>
-      <RouterView />
-      <PokerMascot />
-      <div class="global-signature">POSTSOMA-2050</div>
-    </div>
-  </el-config-provider>
+    </nav>
+    <RouterView />
+    <PokerMascot v-if="route.name === 'Home'" />
+  </div>
 </template>
 
 <style>
@@ -44,11 +48,49 @@ usePageSeo(pageSeo)
   overflow-x: hidden;
 }
 
-.app-locale-slot {
-  position: absolute;
-  top: max(16px, env(safe-area-inset-top));
-  right: max(20px, env(safe-area-inset-right));
-  z-index: 80;
+.app-top-bar {
+  position: fixed;
+  top: 0;
+  inset-inline: 0;
+  z-index: var(--z-nav);
+  padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  background: var(--material-bar);
+  backdrop-filter: var(--blur-bar);
+  -webkit-backdrop-filter: var(--blur-bar);
+  border-bottom: 1px solid var(--hairline-border);
+  box-shadow: var(--specular-top);
+}
+
+.app-top-bar-inner {
+  max-width: 1080px;
+  margin: 0 auto;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.app-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-brand-pill img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.app-nav-actions {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -58,14 +100,15 @@ usePageSeo(pageSeo)
   min-height: 44px;
   display: inline-flex;
   align-items: center;
-  padding: 0 0.72rem;
+  padding: 0 0.78rem;
   color: var(--text-secondary);
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
   text-decoration: none;
-  background: rgba(7, 5, 4, 0.72);
-  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--hairline-border);
   border-radius: var(--radius-pill);
+  white-space: nowrap;
 }
 
 .app-utility-link:hover {
@@ -73,31 +116,23 @@ usePageSeo(pageSeo)
   border-color: var(--border-strong);
 }
 
-.app-utility-link:focus-visible {
+.app-utility-link:focus-visible,
+.app-brand-pill:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 3px;
 }
 
 @media (max-width: 520px) {
-  .app-locale-slot {
-    top: max(10px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
+  .app-top-bar {
+    padding-inline: max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-left));
   }
-}
-
-.global-signature {
-  position: fixed;
-  right: 14px;
-  bottom: 10px;
-  z-index: 9999;
-  pointer-events: none;
-  font-family: var(--font-family-mono);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.14em;
-  color: #9C7330;
-  opacity: 1;
-  user-select: none;
+  .app-brand-pill span {
+    display: none;
+  }
+  .app-utility-link {
+    padding: 0 0.65rem;
+    font-size: var(--text-xs);
+  }
 }
 
 /* 全局过渡动画 */
@@ -114,7 +149,7 @@ usePageSeo(pageSeo)
 /* 页面切换动画 */
 .page-enter-active,
 .page-leave-active {
-  transition: all 0.4s ease;
+  transition: opacity 0.3s ease, transform 0.3s ease;
 }
 
 .page-enter-from {
@@ -127,39 +162,33 @@ usePageSeo(pageSeo)
   transform: translateX(-30px);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .fade-enter-active,
+  .fade-leave-active,
+  .page-enter-active,
+  .page-leave-active {
+    transition: none;
+  }
+
+  .page-enter-from,
+  .page-leave-to {
+    transform: none;
+  }
+}
+
 /* Element Plus 样式优化 */
 .el-message {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
 }
 
-.el-notification {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
-}
 
-/* 优化弹窗样式 */
-.el-dialog {
-  border-radius: 1rem !important;
-  overflow: hidden;
-}
 
-.el-dialog__header {
-  padding: 1.5rem !important;
-  border-bottom: 1px solid #f0f0f0;
-}
 
-.el-dialog__body {
-  padding: 1.5rem !important;
-}
 
-/* 优化标签样式 */
-.el-tag {
-  border-radius: 0.375rem !important;
-  font-weight: 500;
-}
 
 /* 优化滑块样式 */
 .el-slider__runway {
-  background-color: #f0f0f0 !important;
+  background-color: rgba(255, 255, 255, 0.14) !important;
 }
 
 .el-slider__bar {
@@ -179,18 +208,6 @@ usePageSeo(pageSeo)
   font-weight: 500 !important;
 }
 
-/* 优化上传组件样式 */
-.el-upload-dragger {
-  border-radius: 1rem !important;
-}
 
-/* 优化空状态样式 */
-.el-empty {
-  padding: 2rem !important;
-}
 
-/* 优化结果页样式 */
-.el-result {
-  padding: 2rem !important;
-}
 </style>

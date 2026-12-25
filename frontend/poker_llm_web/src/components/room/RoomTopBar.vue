@@ -1,7 +1,7 @@
 <template>
   <header class="room-top-bar">
     <div class="left">
-      <router-link to="/" class="room-brand-link" title="POSTSOMA · ALLIN">
+      <router-link to="/" class="room-brand-link" title="POSTSOMA · ALLIN" translate="no">
         <img
           src="/favicon.svg?v=2"
           alt="POSTSOMA · ALLIN"
@@ -10,16 +10,26 @@
           height="26"
         />
       </router-link>
-      <div class="connection-indicator" :class="connectionClass" :title="onlineStore.connectionStatus"></div>
-      <h2 class="room-id"><span>{{ copy.room }}</span> {{ onlineStore.roomId }}</h2>
+      <div
+        class="connection-indicator"
+        :class="connectionClass"
+        :title="connectionLabel"
+        role="status"
+        :aria-label="connectionLabel"
+      ></div>
+      <h2 v-if="!isAiRoom" class="room-id"><span>{{ copy.room }}</span> <span translate="no">{{ onlineStore.roomId }}</span></h2>
+      <div v-else class="ai-opponent">
+        <span>{{ isZh ? 'AI 对战' : 'AI MATCH' }}</span>
+        <strong>{{ onlineStore.opponentPlayer?.display_name || 'AI' }}</strong>
+      </div>
     </div>
-    
+
     <div class="center">
       <span v-if="displayStage" class="stage-badge">
         {{ displayStage }}
       </span>
     </div>
-    
+
     <div class="right">
       <LocaleSwitcher class="room-locale-switcher" />
       <el-button
@@ -28,10 +38,13 @@
         size="small"
         class="handbook-btn"
         :aria-label="isZh ? '牌局记录' : 'Hand history'"
+        :aria-expanded="historyOpen"
+        aria-controls="room-side-panel"
       >
-        <el-icon><Reading /></el-icon><span class="button-label">{{ isZh ? '记录' : 'History' }}</span>
+        <el-icon aria-hidden="true"><Reading /></el-icon><span class="button-label">{{ isZh ? '记录' : 'History' }}</span>
       </el-button>
       <el-button
+        v-if="canInviteOpponent"
         @click="copyLink"
         plain
         size="small"
@@ -39,7 +52,7 @@
         :class="{ 'is-copied': isCopied }"
         :aria-label="isCopied ? copy.copied : copy.copyInvite"
       >
-        <el-icon>
+        <el-icon aria-hidden="true">
           <Check v-if="isCopied" />
           <DocumentCopy v-else />
         </el-icon>
@@ -49,23 +62,33 @@
         {{ onlineStore.heroPlayer?.display_name || 'Hero' }}
       </div>
       <el-button @click="$emit('leave')" text class="leave-btn" size="small" :aria-label="copy.leave">
-        <el-icon><SwitchButton /></el-icon>
+        <el-icon aria-hidden="true"><SwitchButton /></el-icon>
       </el-button>
     </div>
   </header>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useOnlineStore } from '@/stores/online'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElIcon, ElMessage } from 'element-plus'
 import { DocumentCopy, SwitchButton, Check, Reading } from '@element-plus/icons-vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import { isZh } from '@/i18n/locale.js'
 
 const onlineStore = useOnlineStore()
 
+defineProps({
+  historyOpen: {
+    type: Boolean,
+    default: false
+  }
+})
+
 defineEmits(['leave', 'open-handbook'])
+
+const isAiRoom = computed(() => onlineStore.roomMode === 'human_vs_ai')
+const canInviteOpponent = computed(() => onlineStore.roomMode === 'hvsh')
 
 const copy = computed(() => isZh.value
   ? {
@@ -75,7 +98,7 @@ const copy = computed(() => isZh.value
       copyInvite: '复制邀请',
       copied: '已复制',
       copySuccess: '邀请已复制',
-      copyFailure: '复制失败，请手动复制。',
+      copyFailure: '复制失败，请从网址列复制邀请链接。',
       leave: '离开房间',
       waiting: '等待中',
       dealing: '发牌中'
@@ -87,7 +110,7 @@ const copy = computed(() => isZh.value
       copyInvite: 'Copy Invite',
       copied: 'Copied!',
       copySuccess: 'Invite copied',
-      copyFailure: 'Failed to copy. Please copy manually.',
+      copyFailure: 'Copy failed. Please copy the invite URL from the address bar.',
       leave: 'Leave room',
       waiting: 'Waiting',
       dealing: 'Dealing'
@@ -98,38 +121,56 @@ const connectionClass = computed(() => {
   if (onlineStore.connectionStatus === 'connecting') return 'is-connecting'
   return 'is-error'
 })
+const connectionLabel = computed(() => {
+  if (onlineStore.connectionStatus === 'connected') {
+    return isZh.value ? '牌桌连接正常' : 'Table connected'
+  }
+  if (onlineStore.connectionStatus === 'connecting') {
+    return isZh.value ? '正在连接牌桌' : 'Connecting to table'
+  }
+  return isZh.value ? '牌桌连接中断' : 'Table disconnected'
+})
 
 const displayStage = computed(() => {
   if (!onlineStore.publicState) return null
   const status = onlineStore.publicState.game_status
   const stage = onlineStore.publicState.stage
-  
+
   if (status === 'waiting') return copy.value.waiting
-  
+
   // Replace IN_HAND with the actual stage name to avoid redundancy
   if (status === 'in_progress' || status === 'in_hand') {
     return stage ? stageLabel(stage) : copy.value.dealing
   }
-  
+
   return stageLabel(status || stage || '')
 })
 
 const isCopied = ref(false)
+let copiedTimer = null
 
-const copyLink = () => {
+const copyLink = async () => {
   const url = window.location.origin
   const inviteUrl = `${url}/?room=${onlineStore.roomId}`
-  
-  navigator.clipboard.writeText(inviteUrl).then(() => {
+
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+    await navigator.clipboard.writeText(inviteUrl)
     ElMessage.success(`${copy.value.copySuccess}: ${onlineStore.roomId}`)
     isCopied.value = true
-    setTimeout(() => {
+    if (copiedTimer) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => {
       isCopied.value = false
+      copiedTimer = null
     }, 2000)
-  }).catch(() => {
+  } catch {
     ElMessage.error(copy.value.copyFailure)
-  })
+  }
 }
+
+onBeforeUnmount(() => {
+  if (copiedTimer) window.clearTimeout(copiedTimer)
+})
 
 function stageLabel(value) {
   const labels = isZh.value
@@ -139,7 +180,9 @@ function stageLabel(value) {
         turn: '转牌',
         river: '河牌',
         showdown: '摊牌',
+        hand_finished: '本手结束',
         game_over: '牌局结束',
+        waiting_for_players: '等待玩家',
         between_hands: '等待下一手',
         in_hand: '牌局中',
         in_progress: '牌局中'
@@ -150,7 +193,9 @@ function stageLabel(value) {
         turn: 'Turn',
         river: 'River',
         showdown: 'Showdown',
+        hand_finished: 'Hand finished',
         game_over: 'Game over',
+        waiting_for_players: 'Waiting for players',
         between_hands: 'Next hand',
         in_hand: 'In hand',
         in_progress: 'In hand'
@@ -162,14 +207,16 @@ function stageLabel(value) {
 <style scoped>
 .room-top-bar {
   min-height: 58px;
-  background-color: rgba(8, 11, 15, 0.72);
-  backdrop-filter: blur(18px);
-  border-bottom: 1px solid var(--border-subtle);
+  background: var(--material-bar);
+  backdrop-filter: var(--blur-bar);
+  -webkit-backdrop-filter: var(--blur-bar);
+  border-bottom: 1px solid var(--hairline-border);
+  box-shadow: var(--specular-top);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 1.25rem;
-  z-index: 200;
+  z-index: var(--z-topbar);
   position: relative;
   flex-shrink: 0;
 }
@@ -185,6 +232,8 @@ function stageLabel(value) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 44px;
+  height: 44px;
   text-decoration: none;
   margin-right: 0.2rem;
   transition: transform 0.2s ease;
@@ -235,10 +284,10 @@ function stageLabel(value) {
 
 .room-id {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   letter-spacing: 0;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .room-id span {
@@ -246,11 +295,36 @@ function stageLabel(value) {
   font-weight: 700;
 }
 
+.ai-opponent {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.ai-opponent span {
+  color: var(--accent-primary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
+}
+
+.ai-opponent strong {
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .stage-badge {
   color: var(--text-primary);
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: 0.02em;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   padding: 0.34rem 0.75rem;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.055);
@@ -261,18 +335,19 @@ function stageLabel(value) {
 .player-identity {
   background-color: transparent;
   padding: 0;
-  font-size: 0.84rem;
-  font-weight: 750;
+  font-size: var(--text-sm);
+  font-weight: 600;
   color: var(--text-secondary);
   border: none;
 }
 
 .handbook-btn {
+  min-height: 44px;
   background-color: rgba(255, 255, 255, 0.05) !important;
   border-color: var(--border-subtle) !important;
   color: var(--accent-primary-strong) !important;
   border-radius: var(--radius-pill);
-  font-weight: 800;
+  font-weight: 700;
 }
 .handbook-btn:hover {
   background-color: rgba(217, 173, 88, 0.13) !important;
@@ -281,11 +356,12 @@ function stageLabel(value) {
 }
 
 .copy-btn {
+  min-height: 44px;
   background-color: rgba(255, 255, 255, 0.05) !important;
   border-color: var(--border-subtle) !important;
   color: var(--text-secondary) !important;
   border-radius: var(--radius-pill);
-  font-weight: 800;
+  font-weight: 700;
 }
 .copy-btn:hover {
   background-color: rgba(217, 173, 88, 0.13) !important;
@@ -372,6 +448,50 @@ function stageLabel(value) {
 @media (max-width: 440px) {
   .room-id {
     display: none;
+  }
+
+  .ai-opponent span {
+    display: none;
+  }
+
+  .ai-opponent strong {
+    max-width: 74px;
+  }
+}
+
+@media (max-width: 380px) {
+  .room-top-bar {
+    padding: 0 0.45rem;
+  }
+
+  .room-brand-link,
+  .ai-opponent {
+    display: none;
+  }
+
+  .left,
+  .right {
+    gap: 0.28rem;
+  }
+
+  .left {
+    flex: 0 0 auto;
+  }
+
+  .right {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .handbook-btn,
+  .copy-btn,
+  .leave-btn {
+    min-width: 44px;
+    flex: 0 0 44px;
+  }
+
+  .room-locale-switcher {
+    padding: 0 0.55rem;
   }
 }
 </style>

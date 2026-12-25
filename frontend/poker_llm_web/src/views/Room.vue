@@ -1,20 +1,44 @@
 <template>
+  <ElementThemeShell>
   <div class="room-shell" :class="{ 'sizing-open': sizingOpen }">
-    <RoomTopBar @leave="handleBackToLobby" @open-handbook="historyPanel?.toggle()" />
+    <RoomTopBar
+      :history-open="historyOpen"
+      :inert="historyOpen ? '' : undefined"
+      @leave="requestLeaveRoom"
+      @open-handbook="historyPanel?.toggle()"
+    />
 
-    <div class="main-viewport">
+    <div v-if="showByokRefreshNotice" class="room-banner room-banner-info" role="status" :inert="historyOpen ? '' : undefined">
+      <span>{{ refreshNoticeText }}</span>
+      <button
+        type="button"
+        class="banner-dismiss"
+        :aria-label="isZh ? '关闭 AI 设置提示' : 'Dismiss AI settings notice'"
+        @click="byokNoticeDismissed = true"
+      >
+        {{ isZh ? '知道了' : 'Got it' }}
+      </button>
+    </div>
+    <div v-if="showErrorBanner" class="room-banner room-banner-error" role="alert" :inert="historyOpen ? '' : undefined">
+      <span>{{ errorBannerText }}</span>
+      <button type="button" class="banner-dismiss" @click="onlineStore.clearError()">{{ isZh ? '关闭' : 'Dismiss' }}</button>
+    </div>
+
+    <main id="main-content" class="main-viewport" tabindex="-1">
       <!-- ── Core Table Area ── -->
-      <div class="table-container">
+      <div class="table-container" :inert="historyOpen ? '' : undefined">
         <TableStage :perceptualState="perceptualState" />
       </div>
 
       <!-- ── Action Area (Bottom) ── -->
-      <div class="action-panel-zone">
+      <div class="action-panel-zone" :inert="historyOpen ? '' : undefined">
         <HandResultCenter v-if="onlineStore.latestHandResult" :result="onlineStore.latestHandResult" @open-ai-review="historyPanel?.openInsights()" />
         <ActionPanel
           v-else-if="onlineStore.publicState?.game_status === 'in_hand'"
           :actions="onlineStore.availableActions"
           :disabled="perceptualState !== 'player_turn'"
+          :interactionState="perceptualState"
+          :shortcutsEnabled="shortcutsEnabled"
           :potAmount="onlineStore.publicState.pot || 0"
           :currentBet="onlineStore.publicState.current_bet || 0"
           :heroBet="onlineStore.heroPlayer?.bet_in_round || 0"
@@ -24,39 +48,48 @@
           @raise-state="sizingOpen = $event"
         />
         <div v-if="!onlineStore.latestHandResult && onlineStore.publicState?.game_status !== 'in_hand'" class="between-hands" role="status">
-          {{ onlineStore.latestHandResult ? (isZh ? '等待下一手' : 'Waiting for next hand') : (isZh ? '等待对手入座' : 'Waiting for opponent') }}
+          {{ betweenHandsCopy }}
         </div>
       </div>
+
+      <button
+        v-if="historyOpen"
+        type="button"
+        class="side-panel-backdrop"
+        tabindex="-1"
+        :aria-label="isZh ? '关闭牌局记录' : 'Close hand history'"
+        @click="historyPanel?.close()"
+      ></button>
 
       <!-- ── Side Panels (Drawer) ── -->
       <SidePanel ref="historyPanel"
         :rawEventLog="onlineStore.rawEventLog"
         :isGameOver="onlineStore.isGameOver"
+        @open-state="historyOpen = $event"
       />
 
       <!-- ── Dev Tools (Hidden by default, Layer 5) ── -->
-      <DebugPanel class="debug-overlay" v-if="showDebug" />
-    </div>
+      <DebugPanel class="debug-overlay" v-if="isDev && showDebug" />
+    </main>
 
     <!-- ── State Overlays (Layer 10) ── -->
     <RoomStateOverlay
       :perceptualState="perceptualState"
       @rematch="handleRematch"
       @back-to-lobby="handleBackToLobby"
-      @retry-review="onlineStore.retryMatchReview()"
     />
 
-    <!-- Teleportable Tactical Tool Modal -->
-    <RangeViewerModal v-model="showDecisionGuide" />
   </div>
+  </ElementThemeShell>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch, defineAsyncComponent } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
-import { useOnlineStore } from '@/stores/online'
+import { useOnlineStore, describeOnlineError } from '@/stores/online'
 import { useAIInteraction } from '@/composables/useAIInteraction'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import ElementThemeShell from '@/components/common/ElementThemeShell.vue'
 import { isZh } from '@/i18n/locale.js'
 
 import RoomTopBar from '@/components/room/RoomTopBar.vue'
@@ -65,8 +98,6 @@ import ActionPanel from '@/components/room/ActionPanel.vue'
 import HandResultCenter from '@/components/online/HandResultCenter.vue'
 import SidePanel from '@/components/room/SidePanel.vue'
 import RoomStateOverlay from '@/components/room/RoomStateOverlay.vue'
-import DebugPanel from '@/components/online/DebugPanel.vue'
-import RangeViewerModal from '@/components/tools/RangeViewerModal.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -75,80 +106,139 @@ const { perceptualState, latestAIAction, submitHeroAction } = useAIInteraction(o
 
 const turnKey = computed(() => `${onlineStore.activeHand?.hand_number ?? ''}:${onlineStore.publicState?.stage}:${onlineStore.publicState?.current_turn_player_id}`)
 
-const showDebug = ref(false) // Toggleable via hotkey or settings later
-const showDecisionGuide = ref(false)
+// The debug panel is a development aid: it is not bundled into production builds.
+const isDev = import.meta.env.DEV
+const DebugPanel = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('@/components/online/DebugPanel.vue'))
+  : null
+const showDebug = ref(false) // Toggleable via Ctrl+Shift+D in development
 const sizingOpen = ref(false)
+const historyOpen = ref(false)
 const historyPanel = ref(null)
-let isCreatingRematch = false
+const isCreatingRematch = ref(false)
+const byokNoticeDismissed = ref(false)
+let allowNextRouteLeave = false
+
+const showByokRefreshNotice = computed(() => (
+  onlineStore.roomMode === 'human_vs_ai' &&
+  !onlineStore.lastAiConfig &&
+  !onlineStore.latestGameResult &&
+  !byokNoticeDismissed.value
+))
+const refreshNoticeText = computed(() => (
+  isZh.value
+    ? '页面刷新后为安全起见不会保留 API Key，重赛前请返回大厅重新填写 BYOK 设置。'
+    : 'For security, your API key is not kept after a page refresh. Return to the lobby and re-enter your BYOK settings before a rematch.'
+))
+const showErrorBanner = computed(() => (
+  !onlineStore.roomClosed &&
+  onlineStore.connectionStatus === 'connected' &&
+  !!onlineStore.errorMessage &&
+  !onlineStore.isAiError
+))
+const errorBannerText = computed(() => (
+  describeOnlineError(onlineStore.errorCode, onlineStore.errorMessage, isZh.value)
+))
+const shortcutsEnabled = computed(() => (
+  perceptualState.value === 'player_turn' &&
+  !historyOpen.value
+))
+const betweenHandsCopy = computed(() => {
+  const status = onlineStore.publicState?.game_status
+  if (status === 'hand_finished' || status === 'showdown') {
+    return isZh.value ? '等待下一手' : 'Waiting for next hand'
+  }
+  if (onlineStore.roomMode === 'human_vs_ai') {
+    return isZh.value ? 'AI 牌桌正在准备' : 'Preparing the AI table'
+  }
+  if (onlineStore.roomMode === 'hvsh') {
+    return isZh.value ? '等待对手入座' : 'Waiting for opponent'
+  }
+  return isZh.value ? '正在准备牌桌' : 'Preparing the table'
+})
 
 // The text that pops up briefly to explain the opponent's / AI's latest action
 const actionSummary = computed(() => {
-  if (latestAIAction.value && !onlineStore.latestHandResult) {
-    const act = latestAIAction.value.action
-    const amt = latestAIAction.value.amount ? ` ${latestAIAction.value.amount}` : ''
-    const actor = latestAIAction.value.isAi
-      ? 'AI'
-      : (latestAIAction.value.displayName || onlineStore.opponentPlayer?.display_name || (isZh.value ? '对手' : 'Opponent'))
+  if (!latestAIAction.value || onlineStore.latestHandResult) return null
+  const act = latestAIAction.value.action
+  const raiseHasTarget = act === 'RAISE' && latestAIAction.value.raiseTo !== null
+  const amount = raiseHasTarget ? latestAIAction.value.raiseTo : latestAIAction.value.amount
 
-    if (isZh.value) {
-      const zhMap = {
-        FOLD: '弃牌',
-        CHECK: '过牌',
-        CALL: '跟注',
-        RAISE: '加注至',
-        ALL_IN: '全押'
-      }
-      return `${actor} · ${zhMap[act] || act}${amt}`
+  const amountText = amount ? ` ${amount}` : ''
+  const actor = latestAIAction.value.isAi
+    ? 'AI'
+    : (latestAIAction.value.displayName || onlineStore.opponentPlayer?.display_name || (isZh.value ? '对手' : 'Opponent'))
+
+  if (isZh.value) {
+    const zhMap = {
+      FOLD: '弃牌',
+      CHECK: '过牌',
+      CALL: '跟注',
+      RAISE: raiseHasTarget ? '加注至' : '加注',
+      ALL_IN: '全押'
     }
-
-    let verb = act
-    if (act === 'FOLD') verb = 'Folded'
-    else if (act === 'CHECK') verb = 'Checked'
-    else if (act === 'CALL') verb = 'Called'
-    else if (act === 'RAISE') verb = 'Raised to'
-    else if (act === 'ALL_IN') verb = 'went All-In'
-
-    return `${actor} ${verb}${amt}`
+    return `${actor} · ${zhMap[act] || act}${amountText}`
   }
-  return null
+
+  let verb = act
+  if (act === 'FOLD') verb = 'Folded'
+  else if (act === 'CHECK') verb = 'Checked'
+  else if (act === 'CALL') verb = 'Called'
+  else if (act === 'RAISE') verb = raiseHasTarget ? 'Raised to' : 'Raised'
+  else if (act === 'ALL_IN') verb = 'went All-In'
+
+  return `${actor} ${verb}${amountText}`
 })
 
-onMounted(() => {
-  const targetRoomId = route.params.id
+function syncRoomSession(targetRoomId) {
   onlineStore.initFromSession()
 
   // If user has no valid session or token is for a different room, redirect to join flow
   if (!onlineStore.playerToken || onlineStore.roomId !== targetRoomId) {
+    // This is a recovery redirect, not a user-initiated departure. Suppress the
+    // in-room confirmation so an invalid direct link cannot trap the router.
+    allowNextRouteLeave = true
     router.replace({ name: 'Home', query: { room: targetRoomId } })
     return
   }
 
   onlineStore.connectWebSocket()
+}
 
-  // Dynamic SEO exclusion: mark transient room page as noindex
-  const meta = document.createElement('meta')
-  meta.name = 'robots'
-  meta.content = 'noindex, nofollow'
-  meta.id = 'room-noindex-meta'
-  document.head.appendChild(meta)
+onMounted(() => {
+  syncRoomSession(String(route.params.id || ''))
 
   // Example: Hotkey to toggle debug view (Ctrl+Shift+D)
   window.addEventListener('keydown', handleKeydown)
 })
 
+// Vue Router reuses this component when only the room param changes.
+watch(() => route.params.id, (nextId) => {
+  if (!nextId) return
+  const targetRoomId = String(nextId)
+  if (
+    onlineStore.playerToken &&
+    onlineStore.roomId === targetRoomId &&
+    onlineStore.connectionStatus === 'connected'
+  ) return
+  historyPanel.value?.close()
+  historyOpen.value = false
+  sizingOpen.value = false
+  syncRoomSession(targetRoomId)
+})
+
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
   cleanupRoomState()
-
-  // Clean up the dynamic noindex meta tag
-  const meta = document.getElementById('room-noindex-meta')
-  if (meta) {
-    meta.remove()
-  }
 })
 
-onBeforeRouteLeave(() => {
+onBeforeRouteLeave(async () => {
+  if (!allowNextRouteLeave && !isCreatingRematch.value && !onlineStore.roomClosed) {
+    const confirmed = await confirmRoomExit()
+    if (!confirmed) return false
+  }
   cleanupRoomState()
+  return true
 })
 
 function handleKeydown(e) {
@@ -158,22 +248,65 @@ function handleKeydown(e) {
 }
 
 function handleBackToLobby() {
+  allowNextRouteLeave = true
   cleanupRoomState()
   router.push({ name: 'Home' })
 }
 
-async function handleRematch() {
-  const heroName = onlineStore.heroPlayer?.display_name || ''
-  const mode = onlineStore.roomMode || 'hvsh'
-  const aiConfig = onlineStore.lastAiConfig || null
+async function confirmRoomExit() {
+  try {
+    await ElMessageBox.confirm(
+      onlineStore.roomMode === 'human_vs_ai'
+        ? (isZh.value ? '离开会结束当前 AI 牌桌，这一局无法恢复。' : 'Leaving will end this AI match. The current game cannot be resumed.')
+        : (isZh.value ? '离开后牌局会暂停，并可能结束当前房间。' : 'Leaving will pause the match and may close the current room.'),
+      isZh.value ? '确认离开房间？' : 'Leave this room?',
+      {
+        confirmButtonText: isZh.value ? '离开房间' : 'Leave room',
+        cancelButtonText: isZh.value ? '继续对局' : 'Keep playing',
+        type: 'warning',
+        customClass: 'postsoma-alert-dialog',
+        showClose: false,
+        distinguishCancelAndClose: true
+      }
+    )
+    return true
+  } catch {
+    return false
+  }
+}
 
-  isCreatingRematch = true
-  onlineStore.leaveRoom()
+async function requestLeaveRoom() {
+  if (await confirmRoomExit()) handleBackToLobby()
+}
+
+async function handleRematch() {
+  const heroName = (
+    onlineStore.heroPlayer?.display_name ||
+    localStorage.getItem('poker_hvh_name') ||
+    'Player 1'
+  ).trim() || 'Player 1'
+  const mode = onlineStore.roomMode || 'hvsh'
+  const aiConfig = onlineStore.lastAiConfig ? { ...onlineStore.lastAiConfig } : null
+
+  // After a refresh the BYOK key is intentionally gone from memory; never start
+  // a new AI room with a missing or stale credential.
+  if (mode === 'human_vs_ai' && (!aiConfig || !aiConfig.provider_name || !aiConfig.model || !aiConfig.api_key)) {
+    ElMessage.warning(isZh.value
+      ? '刷新页面后不会保留 API Key，请重新填写 BYOK 设置后再开始 AI 对局。'
+      : 'API keys are not kept after a page refresh. Please re-enter your BYOK settings to start a new AI match.')
+    allowNextRouteLeave = true
+    cleanupRoomState()
+    await router.push({ name: 'Home', query: { mode: 'hva' } })
+    return
+  }
+
+  isCreatingRematch.value = true
 
   try {
+    // Create the replacement room BEFORE discarding the current match review or BYOK config.
     const newRoomId = await onlineStore.createRoom(mode, heroName, aiConfig)
     await router.push({ name: 'Room', params: { id: newRoomId } })
-    onlineStore.connectWebSocket()
+    // The route-param watcher above reconnects to the new room session.
     if (mode === 'hvsh') {
       const inviteUrl = `${window.location.origin}/?room=${newRoomId}`
       try { await navigator.clipboard.writeText(inviteUrl) } catch {}
@@ -182,15 +315,15 @@ async function handleRematch() {
       ElMessage.success(isZh.value ? `已开启新一局 AI 对战（房间 ${newRoomId}）` : `Rematch room created! Room ID: ${newRoomId}`)
     }
   } catch (e) {
-    ElMessage.error((isZh.value ? '无法创建新房间：' : 'Could not create rematch room: ') + e.message)
-    router.push({ name: 'Home' })
+    const reason = describeOnlineError(e?.code, e?.message, isZh.value)
+    ElMessage.error((isZh.value ? '无法创建新房间：' : 'Could not create rematch room: ') + reason)
   } finally {
-    isCreatingRematch = false
+    isCreatingRematch.value = false
   }
 }
 
 function cleanupRoomState() {
-  if (isCreatingRematch) return
+  if (isCreatingRematch.value) return
   if (onlineStore.roomId || onlineStore.connectionStatus !== 'disconnected') {
     onlineStore.leaveRoom()
   }
@@ -214,6 +347,43 @@ function cleanupRoomState() {
   position: relative;
 }
 
+.room-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.55rem 1rem;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  text-align: center;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.room-banner-info {
+  background: rgba(217, 173, 88, 0.12);
+  color: var(--accent-turn);
+}
+
+.room-banner-error {
+  background: rgba(230, 111, 104, 0.12);
+  color: var(--danger);
+}
+
+.banner-dismiss {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0.25rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .main-viewport {
   flex:1;
   min-height:0;
@@ -223,6 +393,15 @@ function cleanupRoomState() {
   overflow-y:auto;
   overflow-x:hidden;
   overflow-anchor:none;
+}
+.side-panel-backdrop {
+  position:absolute;
+  inset:0;
+  z-index:90;
+  border:0;
+  background:rgba(3, 7, 10, 0.48);
+  cursor:default;
+  backdrop-filter:blur(2px);
 }
 .table-container { min-height:240px; display:flex; flex-direction:column; }
 .action-panel-zone {

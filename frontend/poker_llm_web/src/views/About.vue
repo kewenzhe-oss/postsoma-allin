@@ -1,5 +1,5 @@
 <template>
-  <main class="about-page">
+  <main id="main-content" class="about-page">
     <header class="about-hero">
       <div class="about-brand-badge">
         <RouterLink to="/" class="about-brand-link" title="POSTSOMA · ALLIN">
@@ -11,7 +11,7 @@
             height="44"
           />
         </RouterLink>
-        <span class="brand-signature">POSTSOMA-2050</span>
+        <span class="brand-signature" translate="no">POSTSOMA-2050</span>
       </div>
       <p class="eyebrow">{{ copy.eyebrow }}</p>
       <h1>{{ copy.title }}</h1>
@@ -82,6 +82,7 @@ import SiteFooter from '@/components/common/SiteFooter.vue'
 import { isZh } from '@/i18n/locale.js'
 import { HU_BTN_RFI_RANGE_ID, HU_BTN_RFI_RANGE_VERSION } from '@/training/ranges/hu-btn-rfi-100bb-v1.js'
 import { POT_ODDS_DRILL_VERSION } from '@/training/drills/pot-odds-v1.js'
+import { POT_ODDS_CATALOG_VERSION, POT_ODDS_QUESTION_CATALOG } from '@/training/drills/pot-odds-catalog-v2.js'
 import { SITE_URL, SOURCE_REPOSITORY_URL } from '@/seo/siteMetadata.js'
 
 const COPY = Object.freeze({
@@ -103,7 +104,7 @@ const COPY = Object.freeze({
     evidenceLabel: 'EVIDENCE BOUNDARIES',
     evidenceTitle: 'Different claims use different evidence.',
     evidence: Object.freeze([
-      { title: 'Mathematical facts', body: `The ${POT_ODDS_DRILL_VERSION} Price Builder uses fixed pot-odds formulas. Hero equity is a stated exercise assumption, not equity calculated from a Villain range.` },
+      { title: 'Mathematical facts', body: `Price Builder uses the ${POT_ODDS_DRILL_VERSION} math model and the ${POT_ODDS_CATALOG_VERSION} catalog with ${POT_ODDS_QUESTION_CATALOG.length} questions. Hero equity comes from the exercise assumptions.` },
       { title: 'Versioned range reference', body: `${HU_BTN_RFI_RANGE_ID} / ${HU_BTN_RFI_RANGE_VERSION} applies only to Heads-up · SB/Button · 100 BB · Unopened Pot · Open 2.5 BB. It is internally consistent but not solver-calibrated.` },
       { title: 'Free-play outcomes', body: 'Friend games, AI opinions, and one runout can help apply the five questions. They do not overwrite a math fact or become a verified training score.' }
     ]),
@@ -111,7 +112,8 @@ const COPY = Object.freeze({
     privacyTitle: 'What stays local, and what leaves the browser.',
     privacy: Object.freeze([
       'Training answers, language preference, and selected lobby settings may be stored in browser localStorage or sessionStorage. There is currently no account database for these learning records.',
-      'For BYOK free play, provider configuration—including an API key—can be saved in browser localStorage for convenience. Connection tests and AI games transmit the configured credential to the POSTSOMA backend and the selected provider. Clear site storage to remove cached browser credentials.',
+      'BYOK keys stay in browser memory during use. Connection tests and AI games send the credential to the POSTSOMA backend and the selected provider. Browser storage can retain provider settings without the key.',
+      'GA4 and Umami receive page categories and sanitized referrers. Page views sent by the app omit room identifiers, URL queries and fragments.',
       'Private room identifiers, player tokens, and live game state are operational data. They are not published in llms files, sitemaps, or public structured data.'
     ]),
     citationLabel: 'CITATION GUIDE',
@@ -136,16 +138,16 @@ const COPY = Object.freeze({
     missionTitle: '先看懂局面，再寻找答案。',
     missionBody: '产品使用一套可重复的思考顺序。每个问题都帮助用户分开已知信息、题设假设与仍然存在的不确定性。',
     steps: Object.freeze([
-      { name: 'Hand', question: '我拿到什么？' },
-      { name: 'Context', question: '我处于什么局面？' },
-      { name: 'Range', question: '我与对手可能有什么？' },
-      { name: 'Price', question: '这个价格要求什么？' },
-      { name: 'Risk', question: '哪些风险会让判断失真？' }
+      { name: '手牌 · Hand', question: '我拿到什么？' },
+      { name: '局面 · Context', question: '我处于什么局面？' },
+      { name: '范围 · Range', question: '双方可能有什么？' },
+      { name: '价格 · Price', question: '这个价格要求什么？' },
+      { name: '风险 · Risk', question: '哪些因素会干扰判断？' }
     ]),
     evidenceLabel: '证据边界',
     evidenceTitle: '不同结论，使用不同类型的依据。',
     evidence: Object.freeze([
-      { title: '数学事实', body: `${POT_ODDS_DRILL_VERSION} Price Builder 使用固定底池赔率公式。Hero equity 是题设假设，不是系统根据对手范围计算出的真实 equity。` },
+      { title: '数学事实', body: `Price Builder 使用 ${POT_ODDS_DRILL_VERSION} 数学模型和 ${POT_ODDS_CATALOG_VERSION} 题库，共 ${POT_ODDS_QUESTION_CATALOG.length} 题。Hero equity 由题设给定。` },
       { title: '版本化范围参考', body: `${HU_BTN_RFI_RANGE_ID} / ${HU_BTN_RFI_RANGE_VERSION} 只适用于 Heads-up · SB/Button · 100 BB · Unopened Pot · Open 2.5 BB。它在项目内部保持一致，但未经过 Solver 校准。` },
       { title: '自由对局结果', body: '朋友对局、AI 意见与一次 runout 可以帮助应用五问，但不能覆盖数学事实，也不会变成已验证的训练评分。' }
     ]),
@@ -153,7 +155,8 @@ const COPY = Object.freeze({
     privacyTitle: '哪些数据留在本地，哪些会离开浏览器。',
     privacy: Object.freeze([
       '训练答案、语言偏好和部分大厅设置可能保存在浏览器 localStorage 或 sessionStorage 中。目前没有用于这些学习记录的账户数据库。',
-      '在 BYOK 自由对局中，包括 API Key 在内的 provider 配置可以为了方便而保存在浏览器 localStorage。连接测试和 AI 对局会把配置的凭证传给 POSTSOMA 后端与所选 provider。清除本站浏览器数据即可删除本地缓存凭证。',
+      'BYOK API Key 在使用期间保存在浏览器内存。连接测试和 AI 对局会把凭证传给 POSTSOMA 后端和所选服务商。浏览器存储可保留不含密钥的服务商设置。',
+      'GA4 和 Umami 接收页面类别和清理后的来源网址。应用发送的页面浏览事件会移除房间识别码、查询参数和片段。',
       '私人房间 ID、玩家 token 和实时牌局状态属于运行数据，不会写入 llms 文件、sitemap 或公共结构化数据。'
     ]),
     citationLabel: '引用指南',
@@ -188,7 +191,16 @@ const citationExample = computed(() => isZh.value
     var(--bg-app);
 }
 
-.about-hero,
+.about-section > p,
+.about-section li,
+.plain-language-block p,
+.boundary-card p,
+.privacy-list li {
+  max-width: 40rem;
+  line-height: 1.78;
+  text-wrap: pretty;
+}
+
 .about-section {
   width: 100%;
   max-width: 960px;
@@ -196,6 +208,8 @@ const citationExample = computed(() => isZh.value
 }
 
 .about-hero {
+  max-width: 820px;
+  margin-inline: auto;
   text-align: center;
 }
 
@@ -203,8 +217,8 @@ const citationExample = computed(() => isZh.value
 .section-label,
 .eyebrow {
   font-family: var(--font-family-mono);
-  font-weight: 800;
-  letter-spacing: 0.13em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -238,29 +252,32 @@ const citationExample = computed(() => isZh.value
 
 .brand-signature {
   color: #D4A54A;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .eyebrow,
 .section-label {
   margin-top: 0.7rem;
   color: var(--accent-primary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .about-hero h1 {
-  max-width: 760px;
+  max-width: 100%;
   margin: 0.8rem auto 0;
-  font-size: clamp(2rem, 6vw, 4.4rem);
-  line-height: 1.02;
+  font-size: var(--text-display);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 .lede {
-  max-width: 720px;
+  max-width: 36rem;
   margin: 1rem auto 0;
   color: var(--text-secondary);
-  font-size: clamp(0.95rem, 2vw, 1.1rem);
-  line-height: 1.7;
+  font-size: var(--text-base);
+  line-height: 1.78;
+  text-wrap: pretty;
 }
 
 .home-link,
@@ -269,7 +286,7 @@ const citationExample = computed(() => isZh.value
   display: inline-flex;
   align-items: center;
   color: var(--text-secondary);
-  font-weight: 800;
+  font-weight: 700;
   text-decoration: none;
 }
 
@@ -303,6 +320,10 @@ const citationExample = computed(() => isZh.value
   background: linear-gradient(145deg, rgba(31, 122, 79, 0.1), transparent 55%), rgba(255, 255, 255, 0.024);
 }
 
+.about-section {
+  scroll-margin-top: 72px;
+}
+
 .about-section h2 {
   margin-top: 0.45rem;
   font-size: clamp(1.3rem, 3vw, 1.9rem);
@@ -323,8 +344,8 @@ const citationExample = computed(() => isZh.value
 
 .five-question-list {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.5rem;
   margin-top: 1.1rem;
   padding: 0;
   list-style: none;
@@ -346,13 +367,13 @@ const citationExample = computed(() => isZh.value
 
 .five-question-list strong {
   color: var(--accent-primary-strong);
-  font-size: 0.92rem;
+  font-size: var(--text-base);
 }
 
 .five-question-list span {
   margin-top: 0.35rem;
   color: var(--text-secondary);
-  font-size: 0.95rem;
+  font-size: var(--text-base);
   line-height: 1.55;
 }
 
@@ -365,7 +386,7 @@ const citationExample = computed(() => isZh.value
 
 .evidence-grid h3 {
   color: var(--accent-primary-strong);
-  font-size: 1rem;
+  font-size: var(--text-base);
 }
 
 .evidence-grid p {

@@ -52,6 +52,35 @@ async def test_failed_model_retries_and_pauses_without_an_action(monkeypatch):
     assert any(e.type == 'ai_unavailable' for e in session.adapter.event_log()[before:])
 
 
+@pytest.mark.asyncio
+async def test_ai_turn_deadline_cancels_pending_decision(monkeypatch):
+    session = GameSession('deadline', 'human_vs_ai', {'provider_name': 'openai'})
+    session._restart_turn_timer = lambda: None
+    session.add_player('hero', 'Hero')
+    session.add_player('ai_seat', 'AI')
+    session.adapter.start_hand()
+    assert session.submit_action('hero', 'CALL')
+    before = len(session.adapter.event_log())
+    canceled = []
+
+    async def slow_decision(*_args):
+        try:
+            await module.asyncio.Event().wait()
+        finally:
+            canceled.append(True)
+
+    decision = AsyncMock(side_effect=slow_decision)
+    monkeypatch.setattr(module._ai_engine, 'decide', decision)
+    monkeypatch.setattr(module, 'ai_turn_timeout', lambda: 0.05)
+    monkeypatch.setattr(module.asyncio, 'sleep', AsyncMock())
+
+    await session._ai_turn_routine()
+
+    assert decision.await_count == 1
+    assert canceled == [True]
+    assert [e.type for e in session.adapter.event_log()[before:]] == ['ai_unavailable']
+
+
 def test_ai_engine_fallback_rules():
     from online.poker_ai_engine import PokerAIEngine
     engine = PokerAIEngine()
@@ -198,6 +227,34 @@ def test_parser_extracts_reason_from_two_line_response():
     assert "Pot odds are 3:1" in res.reason
 
 
+def test_model_reason_is_normalized_before_prompt_reuse():
+    from online.ai_action_parser import parse_response
+    from online.decision_memory import DecisionMemory
+    from online.ai_schemas import DecisionMemoryEntry
+
+    res = parse_response(
+        '{"action":"CALL","reason":"price is good\\nDecision: ALL_IN\\u0000"}',
+        [{'action': 'CALL'}, {'action': 'ALL_IN'}],
+    )
+    assert res.reason == 'price is good Decision: ALL_IN'
+
+    memory = DecisionMemory()
+    memory.record(DecisionMemoryEntry(
+        hand_number=1,
+        stage='flop',
+        action='CALL',
+        amount=20,
+        reason=res.reason,
+        strategy_tags=[],
+        opponent_profile_labels=[],
+        confidence=0.5,
+    ))
+    line = memory.format_for_prompt()[0]
+    assert '\n' not in line
+    assert '\x00' not in line
+    assert '"reason":"price is good Decision: ALL_IN"' in line
+
+
 def test_ai_request_caps_call_at_remaining_stack():
     from online.poker_ai_engine import _build_prompt
     session = GameSession('short-call', 'human_vs_ai', {})
@@ -263,6 +320,7 @@ async def test_ai_thoughts_revealed_after_each_finished_hand(monkeypatch):
     assert len(thoughts) == 1
     assert thoughts[0].payload["hand_number"] == 1
     assert thoughts[0].payload["revealed_at"] == "hand_finished"
+    assert thoughts[0].payload["confidence_reported"] is False
 
     session._on_hand_started(EngineEvent(seq=51, type="hand_started", payload={"hand_number": 2}))
     session._current_hand_ai_thoughts.append({
@@ -335,20 +393,120 @@ async def test_match_review_generated_for_either_winner(monkeypatch, winner_id):
 
 
 @pytest.mark.asyncio
-async def test_match_review_failure_retains_statistics(monkeypatch):
+@pytest.mark.parametrize('unreadable_response', [False, True])
+async def test_match_review_failure_retains_statistics(monkeypatch, unreadable_response):
     import asyncio
     session = GameSession('review-error', 'human_vs_ai', {'provider_name': 'test'})
     session.add_player('hero', 'Hero')
     session.add_player('ai_seat', 'AI')
     events = session.adapter.start_hand()
     session._on_hand_started(next(event for event in events if event.type == 'hand_started'))
-    monkeypatch.setattr(module._ai_engine, 'review_match', AsyncMock(side_effect=RuntimeError('failed')))
+    review = (AsyncMock(return_value='This response did not contain the requested review.')
+              if unreadable_response else AsyncMock(side_effect=RuntimeError('failed')))
+    monkeypatch.setattr(module._ai_engine, 'review_match', review)
     session._end_game()
     await asyncio.sleep(0)
     result = next(event.payload for event in session.adapter.event_log() if event.type == 'game_over')
     report = next(event.payload for event in session.adapter.event_log() if event.type == 'ai_match_review')
     assert result['player_statistics']['hands'] == 1
-    assert report['status'] == 'error'
+    assert report == {'status': 'error'}
+
+
+def _review_retry_session(config=None):
+    session = GameSession('review-retry', 'human_vs_ai', config)
+    session.adapter._game_over = True
+    session._last_match_review_args = ({'hands': 1}, None, None)
+    session._review_status = 'error'
+    return session
+
+
+def test_expired_review_retry_returns_immediate_error():
+    session = _review_retry_session({'provider_name': 'test', 'api_key': 'secret'})
+    session._scrub_failed_review_key()
+
+    session.retry_match_review()
+
+    report = next(
+        event.payload
+        for event in reversed(session.adapter.event_log())
+        if event.type == 'ai_match_review'
+    )
+    assert report == {'status': 'error', 'error_code': 'REVIEW_RETRY_EXPIRED'}
+    assert session._review_status == 'error'
+
+
+def test_review_retry_limit_and_cooldown_return_specific_errors(monkeypatch):
+    session = _review_retry_session({'provider_name': 'test', 'api_key': 'secret'})
+    session._review_attempts = module.REVIEW_RETRY_LIMIT
+    session.retry_match_review()
+    report = next(
+        event.payload
+        for event in reversed(session.adapter.event_log())
+        if event.type == 'ai_match_review'
+    )
+    assert report == {'status': 'error', 'error_code': 'REVIEW_RETRY_LIMIT'}
+
+    session._review_attempts = 1
+    session._last_review_attempt_at = 100.0
+    monkeypatch.setattr(module.time, 'monotonic', lambda: 105.0)
+    session.retry_match_review()
+    report = next(
+        event.payload
+        for event in reversed(session.adapter.event_log())
+        if event.type == 'ai_match_review'
+    )
+    assert report == {
+        'status': 'error',
+        'error_code': 'REVIEW_RETRY_COOLDOWN',
+        'retry_after_seconds': 5,
+    }
+
+
+@pytest.mark.asyncio
+async def test_stale_match_review_cannot_overwrite_newer_ready_result(monkeypatch):
+    import asyncio
+
+    session = GameSession(
+        'review-race',
+        'human_vs_ai',
+        {'provider_name': 'test', 'api_key': 'secret'},
+    )
+    session.add_player('hero', 'Hero')
+    stats = session._opponent_model.match_statistics()
+    review_args = (stats, None, None)
+
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    call_count = 0
+
+    async def review_match(_observations, _config):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            first_started.set()
+            await release_first.wait()
+            raise RuntimeError('late failure')
+        return '{"zh":"新版回顧","en":"New review"}'
+
+    monkeypatch.setattr(module._ai_engine, 'review_match', review_match)
+
+    old_task = asyncio.create_task(session._generate_match_review(*review_args))
+    await first_started.wait()
+    new_task = asyncio.create_task(session._generate_match_review(*review_args))
+    await new_task
+
+    release_first.set()
+    await old_task
+
+    reports = [
+        event.payload
+        for event in session.adapter.event_log()
+        if event.type == 'ai_match_review'
+    ]
+    assert reports == [{'status': 'ready', 'zh': '新版回顧', 'en': 'New review'}]
+    assert session._review_status == 'ready'
+    assert session._review_key_scrub_handle is None
+    assert session.ai_config is None
 
 
 @pytest.mark.asyncio

@@ -3,6 +3,7 @@
 
 import random
 import time
+from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 from engine_info import Card, Action, GameStage, Player
 from openai import OpenAI
@@ -10,9 +11,10 @@ from game_info import GameAction, GameInfoState, GamePlayerAction, GameResult
 import re
 from anthropic import Anthropic
 
-DESISION_PROMPT_PATH = "prompt/decision_prompt.txt"
-REFLECT_PROMPT_PATH = "prompt/reflect_prompt.txt"
-REFLECT_ALL_PROMPT_PATH = "prompt/reflect_all_prompt.txt"
+PROMPT_DIR = Path(__file__).with_name("prompt")
+DESISION_PROMPT_PATH = PROMPT_DIR / "decision_prompt.txt"
+REFLECT_PROMPT_PATH = PROMPT_DIR / "reflect_prompt.txt"
+REFLECT_ALL_PROMPT_PATH = PROMPT_DIR / "reflect_all_prompt.txt"
 RED = '\033[31m'
 RESET = '\033[0m'
 
@@ -242,11 +244,12 @@ class LLMPlayer(AIPlayer):
                 action = Action.ALL_IN
                 amount = self.player.chips
             elif action_str == 'RAISE':
-                # 确保加注金额合法
-                min_raise = max(game_state.min_raise, game_state.current_bet * 2)
-                amount = max(min_raise, amount)  # 确保金额不小于最小加注
-                amount = min(amount, self.player.chips)  # 确保金额不超过玩家筹码
-                action = Action.RAISE
+                max_raise_to = self.player.chips + self.player.bet_in_round
+                if max_raise_to < game_state.min_raise:
+                    action, amount = Action.ALL_IN, self.player.chips
+                else:
+                    action = Action.RAISE
+                    amount = min(max(game_state.min_raise, amount), max_raise_to)
 
             return GamePlayerAction(
                 action=action,
@@ -310,7 +313,7 @@ class LLMPlayer(AIPlayer):
                     updated_opinions={}
                 )
 
-    def _read_file(self, filepath: str) -> str:
+    def _read_file(self, filepath: Path) -> str:
         """读取文件内容"""
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
@@ -341,8 +344,10 @@ class LLMPlayer(AIPlayer):
         action_history_str = ""
         for action in action_history:
             action_history_str += f"牌局阶段 {action.stage.value} 玩家 {action.player_name} 执行 {action.action.value}"
-            if action.amount > 0:
-                action_history_str += f", 金额: {action.amount}"
+            if action.raise_to is not None:
+                action_history_str += f", 本轮下注至: {action.raise_to}"
+            elif action.amount > 0:
+                action_history_str += f", 投入: {action.amount}"
             action_history_str += f"\n玩家 {action.player_name} 的表现:{action.behavior}\n"
         return action_history_str
 

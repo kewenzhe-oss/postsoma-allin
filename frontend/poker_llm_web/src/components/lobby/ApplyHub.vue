@@ -14,7 +14,6 @@
 
     <ModeSelector
       compact
-      show-quick-practice
       :heading-level="5"
       @select-mode="handleModeSelection"
     />
@@ -125,8 +124,8 @@ const handleModeSelection = (mode) => {
 .section-kicker {
   color: var(--accent-primary);
   font-size: var(--font-size-meta);
-  font-weight: 850;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -134,13 +133,13 @@ const handleModeSelection = (mode) => {
   margin-top: 0.3rem;
   color: var(--text-primary);
   font-size: clamp(1.08rem, 2vw, 1.32rem);
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .apply-header p,
 .apply-intro {
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -160,7 +159,7 @@ const handleModeSelection = (mode) => {
 
 .truth-boundary strong {
   color: var(--accent-primary-strong);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
 }
 
 .truth-boundary ul {
@@ -170,7 +169,7 @@ const handleModeSelection = (mode) => {
 
 .truth-boundary li {
   margin-top: 0.24rem;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 

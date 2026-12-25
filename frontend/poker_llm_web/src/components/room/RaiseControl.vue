@@ -1,5 +1,11 @@
 <template>
-  <div class="raise-control">
+  <div
+    ref="root"
+    class="raise-control"
+    role="group"
+    :aria-label="isZh ? '加注或下注设置' : 'Raise or bet controls'"
+    tabindex="-1"
+  >
     <div class="raise-header">
       <div class="raise-title-group">
         <span class="raise-label">{{ currentBet > 0 ? (isZh ? '加注至' : 'Raise to') : (isZh ? '下注' : 'Bet') }}</span>
@@ -37,7 +43,10 @@
 <script setup>
 import { isZh } from '@/i18n/locale.js'
 import { POT_SIZES, potBetAmount, raiseTarget, raiseAmounts } from '@/utils/poker/betSizing.js'
+import { ElButton, ElInputNumber, ElSlider } from 'element-plus'
 import { computed, ref, watch } from 'vue'
+
+const root = ref(null)
 
 const props = defineProps({
   currentBet: { type:Number, default:0 },
@@ -64,30 +73,62 @@ const sizes = computed(() => POT_SIZES.map((fraction, index) => {
 watch([minInvest, maxInvest], ([minimum, maximum]) => {
   amount.value = Math.max(minimum, Math.min(maximum, amount.value))
 })
+
+defineExpose({
+  focusFirst: () => {
+    const focusTarget = root.value?.querySelector(
+      '.size-grid button:not(:disabled), .custom-size input, .custom-size button:not(:disabled), .actions button:not(:disabled)'
+    )
+    ;(focusTarget || root.value)?.focus()
+  }
+})
 </script>
 
 <style scoped>
-.amount-breakdown { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; color:var(--text-secondary); font-size:.78rem; }
+.amount-breakdown { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; color:var(--text-secondary); font-size:var(--text-sm); }
 .amount-breakdown b { color:var(--text-primary); font-variant-numeric:tabular-nums; }
 .size-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem; }
-.size-grid button { min-height:42px; padding:.25rem .4rem; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-panel-solid); color:var(--text-primary); cursor:pointer; font:inherit; display:flex; align-items:center; justify-content:space-between; gap:.25rem; transition:border-color .15s, background-color .15s; }
-.size-grid button strong { font-size:.8rem; font-weight:800; }
-.size-grid button span { font-size:.78rem; color:var(--accent-turn); font-weight:750; font-variant-numeric:tabular-nums; }
+.size-grid button { min-height:44px; padding:.25rem .4rem; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--bg-panel-solid); color:var(--text-primary); cursor:pointer; font:inherit; display:flex; align-items:center; justify-content:space-between; gap:.25rem; transition:border-color .15s, background-color .15s; }
+.size-grid button strong { font-size:var(--text-sm); font-weight:700; }
+.size-grid button span { font-size:var(--text-sm); color:var(--accent-turn); font-weight:600; font-variant-numeric:tabular-nums; }
 .size-grid button[aria-pressed="true"] { border-color:var(--accent-primary); background:rgba(217, 173, 88, 0.16); box-shadow:inset 0 0 0 1px rgba(241, 199, 106, 0.28); }
 .size-grid button:disabled { opacity:.35; cursor:default; }
 .size-grid button:focus-visible, .max-pill:focus-visible { outline:2px solid var(--accent-primary); outline-offset:2px; }
 .custom-size { display:flex; align-items:center; gap:.65rem; padding:0 .15rem; }
 .raise-slider { flex:1; min-width:0; margin:0 .25rem; }
 .raise-input { width:108px; flex-shrink:0; }
+.raise-input :deep(.el-input__wrapper) { min-height:44px; background:var(--bg-input); box-shadow:inset 0 0 0 1px var(--border-strong); }
+.raise-input :deep(.el-input-number__decrease),
+.raise-input :deep(.el-input-number__increase) {
+  background:var(--bg-panel-solid);
+  color:var(--text-primary);
+  border-color:var(--border-subtle);
+}
+.raise-input :deep(.el-input-number__decrease:hover),
+.raise-input :deep(.el-input-number__increase:hover) {
+  color:var(--accent-primary-strong);
+  background:rgba(217, 173, 88, 0.14);
+}
+.raise-input :deep(.el-input-number__decrease.is-disabled),
+.raise-input :deep(.el-input-number__increase.is-disabled) {
+  color:var(--text-tertiary);
+  background:var(--bg-input);
+}
+.raise-slider :deep(.el-slider__runway) { background:rgba(255, 255, 255, 0.12) !important; }
+.raise-slider :deep(.el-slider__bar) { background:linear-gradient(90deg, var(--accent-primary), var(--accent-primary-strong)) !important; }
+.raise-slider :deep(.el-slider__button) {
+  border-color:var(--accent-primary-strong) !important;
+  background:var(--bg-panel-solid);
+}
 .max-pill {
-  height:32px;
+  height:44px;
   padding:0 .65rem;
   border-radius:var(--radius-pill);
   border:1px solid rgba(230, 111, 104, 0.45);
   background:rgba(180, 69, 63, 0.18);
   color:#ffe7dd;
-  font-size:.76rem;
-  font-weight:800;
+  font-size:var(--text-sm);
+  font-weight:700;
   cursor:pointer;
   flex-shrink:0;
 }
@@ -123,21 +164,21 @@ watch([minInvest, maxInvest], ([minimum, maximum]) => {
 
 .raise-label {
   color: var(--text-secondary);
-  font-size: 0.84rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
 }
 
 .raise-sub {
   color: var(--text-tertiary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .raise-value {
   color: var(--accent-turn);
-  font-size: 1.25rem;
-  font-weight: 900;
+  font-size: var(--text-lg);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
@@ -156,7 +197,7 @@ watch([minInvest, maxInvest], ([minimum, maximum]) => {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-weight: 800;
+  font-weight: 700;
 }
 .cancel-btn:hover {
   background: rgba(255, 255, 255, 0.12);
@@ -168,8 +209,8 @@ watch([minInvest, maxInvest], ([minimum, maximum]) => {
   height: 44px;
   margin: 0 !important;
   border-radius: var(--radius-md);
-  font-weight: 900;
-  font-size: 0.98rem;
+  font-weight: 700;
+  font-size: var(--text-base);
   background: linear-gradient(180deg, var(--accent-primary-strong), var(--accent-primary));
   border-color: rgba(255, 255, 255, 0.18);
   color: var(--text-inverse);
@@ -182,18 +223,19 @@ watch([minInvest, maxInvest], ([minimum, maximum]) => {
 /* Desktop: same vertical flow as mobile, slightly tighter than the default */
 @media (min-width:721px) {
  .raise-control { padding:.75rem .9rem; gap:.55rem; }
- .size-grid button { min-height:42px; padding:.3rem .55rem; }
+ .size-grid button { min-height:44px; padding:.3rem .55rem; }
 }
 @media (max-width:720px) {
  .raise-control { padding:.55rem .65rem; gap:.42rem; }
  .size-grid { gap:.32rem; }
- .size-grid button { min-height:36px; padding:.2rem .38rem; }
- .size-grid button strong { font-size:.76rem; }
- .size-grid button span { font-size:.74rem; }
+ .size-grid button { min-height:44px; padding:.2rem .38rem; }
+ .size-grid button strong { font-size:var(--text-sm); }
+ .size-grid button span { font-size:var(--text-xs); }
  .custom-size { gap:.45rem; }
  .raise-input { width:98px; }
+ .raise-input :deep(.el-input__wrapper) { min-height:44px; }
  .actions { gap:.45rem; }
- .cancel-btn { flex:0 0 76px; height:42px; }
- .confirm-btn { height:42px; font-size:.94rem; }
+ .cancel-btn { flex:0 0 76px; height:44px; }
+ .confirm-btn { height:44px; font-size:var(--text-base); }
 }
 </style>

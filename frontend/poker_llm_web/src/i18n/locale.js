@@ -1,13 +1,16 @@
 import { computed, ref, watch } from 'vue'
 
 export const GLOBAL_LOCALE_STORAGE_KEY = 'postsoma_locale_v1'
+// Language key written by the old standalone Decision Guide; still read as a fallback.
 export const LEGACY_GUIDE_LOCALE_STORAGE_KEY = 'postsoma_decision_guide_lang'
 
 const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'en'])
 
+// Regional variants (zh-TW, en-US, ...) map onto the two shipped locales.
 const normalizeLocale = (value) => {
-  if (value === 'zh-CN' || value === 'zh') return 'zh-CN'
-  if (value === 'en') return 'en'
+  const code = String(value ?? '').toLowerCase()
+  if (code === 'zh' || code.startsWith('zh-')) return 'zh-CN'
+  if (code === 'en' || code.startsWith('en-')) return 'en'
   return null
 }
 

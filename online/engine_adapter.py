@@ -3,7 +3,7 @@ from engine_info import Action, Player, GameStage, Suit
 from poker_engine import PokerTable, HandRank
 from online.schemas import (
     Seat, PublicPlayerState, PrivatePlayerState, PublicGameState,
-    PrivateGameState, AvailableAction, EngineEvent, ActionRequest, ActionResult
+    PrivateGameState, AvailableAction, EngineEvent, ActionResult
 )
 
 # Map frontend action strings to engine Action enum values
@@ -22,6 +22,10 @@ _ACTION_STRING_MAP: Dict[str, str] = {
     "all-in":  "all-in",
 }
 
+# Keep recent room/replay state bounded. The authoritative public/private state
+# is sent separately, so old events are not required to restore a connection.
+MAX_EVENT_HISTORY = 3000
+
 
 class OnlinePokerEngineAdapter:
     def __init__(
@@ -30,12 +34,14 @@ class OnlinePokerEngineAdapter:
         big_blind: int = 10,
         initial_chips: int = 1000,
     ):
-        self.table = PokerTable(small_blind=small_blind, big_blind=big_blind, max_players=2)
+        self.table = PokerTable(small_blind=small_blind, big_blind=big_blind, max_players=2, record_game_log=False)
         self.initial_chips = initial_chips
         self.seats: List[Seat] = []
         self._seq = 0
         self._events: List[EngineEvent] = []
         self._game_over: bool = False  # set True once a player runs out of chips after a hand
+        self._hand_in_progress: bool = False
+        self._finished_hand_number: int = 0
 
     def _next_seq(self) -> int:
         self._seq += 1
@@ -44,6 +50,9 @@ class OnlinePokerEngineAdapter:
     def _add_event(self, event_type: str, payload: Dict[str, Any]) -> EngineEvent:
         event = EngineEvent(seq=self._next_seq(), type=event_type, payload=payload)
         self._events.append(event)
+        overflow = len(self._events) - MAX_EVENT_HISTORY
+        if overflow > 0:
+            del self._events[:overflow]
         return event
 
     def add_player(self, player_id: str, display_name: str) -> None:
@@ -59,13 +68,22 @@ class OnlinePokerEngineAdapter:
         self.table.add_player(player)
 
     def can_start_hand(self) -> bool:
-        return len(self.seats) == 2
+        if len(self.seats) != 2 or self._game_over or self._hand_in_progress:
+            return False
+        return all(player.chips > 0 for player in self.table.players)
 
     def start_hand(self) -> List[EngineEvent]:
-        if not self.can_start_hand():
+        if len(self.seats) != 2:
             raise ValueError("Need exactly 2 players to start a hand.")
-            
+        if self._game_over:
+            raise ValueError("Game is over.")
+        if self._hand_in_progress:
+            raise ValueError("Hand already in progress.")
+        if not self.can_start_hand():
+            raise ValueError("Both players need chips to start a hand.")
+
         self.table.start_new_hand()
+        self._hand_in_progress = True
         
         events = []
         sb_player = self.table.players[self.table.dealer_position]
@@ -76,17 +94,41 @@ class OnlinePokerEngineAdapter:
             "hand_number": self.table.hand_number,
             "dealer_position": self.table.dealer_position,
             "dealer_player_id": dealer_player.name,
+            "dealer_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == dealer_player.name),
+                dealer_player.name,
+            ),
             "small_blind_player_id": sb_player.name,
+            "small_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == sb_player.name),
+                sb_player.name,
+            ),
             "big_blind_player_id": bb_player.name,
+            "big_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == bb_player.name),
+                bb_player.name,
+            ),
         }))
         
         events.append(self._add_event("blinds_posted", {
-            "small_blind": self.table.small_blind,
-            "big_blind": self.table.big_blind,
+            "small_blind": sb_player.bet_in_round,
+            "big_blind": bb_player.bet_in_round,
             "dealer_position": self.table.dealer_position,
             "dealer_player_id": dealer_player.name,
+            "dealer_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == dealer_player.name),
+                dealer_player.name,
+            ),
             "small_blind_player_id": sb_player.name,
+            "small_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == sb_player.name),
+                sb_player.name,
+            ),
             "big_blind_player_id": bb_player.name,
+            "big_blind_display_name": next(
+                (s.display_name for s in self.seats if s.player_id == bb_player.name),
+                bb_player.name,
+            ),
             "pot": self.table.pot
         }))
         
@@ -130,8 +172,7 @@ class OnlinePokerEngineAdapter:
             ))
 
         # ── Compute game-level status ────────────────────────
-        has_started = bool(self._events)  # any events = hand has started
-        bankrupt = [p for p in self.table.players if p.chips <= 0]
+        has_started = self.table.hand_number > 0
 
         if self._game_over:
             game_status = "game_over"
@@ -139,6 +180,8 @@ class OnlinePokerEngineAdapter:
             game_status = "waiting_for_players"
         elif is_showdown:
             game_status = "showdown"
+        elif not self._hand_in_progress:
+            game_status = "hand_finished"
         else:
             game_status = "in_hand"
 
@@ -166,7 +209,8 @@ class OnlinePokerEngineAdapter:
             not self._game_over
             and has_started
             and solvent_count == 2
-            and any(event.type == 'hand_finished' and event.payload.get('hand_number') == self.table.hand_number for event in self._events)
+            and not self._hand_in_progress
+            and self._finished_hand_number == self.table.hand_number
         )
 
         dealer_player_id = (
@@ -268,7 +312,10 @@ class OnlinePokerEngineAdapter:
 
     def advance_single_street(self) -> List[EngineEvent]:
         """Advance exactly one stage (FLOP, TURN, RIVER, or SHOWDOWN) and return generated events."""
-        if self.table.stage == GameStage.SHOWDOWN:
+        if self.table.stage == GameStage.SHOWDOWN or not self._hand_in_progress:
+            return []
+        active = [p for p in self.table.players if p.is_active and not p.folded]
+        if len(active) <= 1 or not self.table.is_round_complete():
             return []
 
         events = []
@@ -288,6 +335,8 @@ class OnlinePokerEngineAdapter:
         return events
 
     def _finish_hand_at_showdown(self) -> List[EngineEvent]:
+        if not self._hand_in_progress and self._finished_hand_number == self.table.hand_number:
+            return []
         events = []
         hand_number = self.table.hand_number
 
@@ -343,17 +392,6 @@ class OnlinePokerEngineAdapter:
             HandRank.STRAIGHT_FLUSH: "同花顺",
             HandRank.ROYAL_FLUSH: "皇家同花顺",
         }
-
-        def card_to_code(card):
-            suit_char = {
-                Suit.SPADE: "S",
-                Suit.HEART: "H",
-                Suit.CLUB: "C",
-                Suit.DIAMOND: "D"
-            }[card.suit]
-            rank_map = {11: 'J', 12: 'Q', 13: 'K', 14: 'A'}
-            rank_char = rank_map.get(card.value, str(card.value))
-            return f"{rank_char}{suit_char}"
 
         players_list = []
         for p in self.table.players:
@@ -417,9 +455,13 @@ class OnlinePokerEngineAdapter:
             "stage": self.table.stage.value,
             "showdown_info": showdown_info
         }))
+        self._hand_in_progress = False
+        self._finished_hand_number = hand_number
         return events
 
     def _finish_hand_uncontested(self, active_non_folded: list) -> List[EngineEvent]:
+        if not self._hand_in_progress and self._finished_hand_number == self.table.hand_number:
+            return []
         events = []
         hand_number = self.table.hand_number
         pot_to_award = self.table.pot
@@ -441,9 +483,6 @@ class OnlinePokerEngineAdapter:
                     "amount": wi.amount
                 })
 
-        winner_names = [w["display_name"] for w in winners_payload]
-        winners_str = " and ".join(winner_names)
-
         events.append(self._add_event("hand_finished", {
             "hand_number": hand_number,
             "awarded_pot": getattr(self.table, "last_settlement", {}).get("contested_pot", pot_to_award),
@@ -454,6 +493,8 @@ class OnlinePokerEngineAdapter:
             "stage": self.table.stage.value,
             "showdown_info": None
         }))
+        self._hand_in_progress = False
+        self._finished_hand_number = hand_number
         return events
 
     def submit_action(
@@ -493,26 +534,31 @@ class OnlinePokerEngineAdapter:
 
         # Get actual incremental bet amount placed
         actual_amount = engine_amount
+        raise_to = None
         if self.table.action_history:
             last_action = self.table.action_history[-1]
             if last_action.player_name == player_id:
                 actual_amount = last_action.amount
+                raise_to = getattr(last_action, "raise_to", None)
 
         events = []
-        events.append(self._add_event("player_action_applied", {
+        action_payload = {
             "player_id": player_id,
             "display_name": next(
                 (s.display_name for s in self.seats if s.player_id == player_id),
                 player_id
             ),
-            "action": action.upper(),
+            "action": action_enum.name,
             "amount": actual_amount,
             "bet_in_round": player.bet_in_round,
             "previous_bet": previous_bet,
             "chips": player.chips,
             "pot_after": self.table.pot,
             "stage": self.table.stage.value,
-        }))
+        }
+        if raise_to is not None:
+            action_payload["raise_to"] = raise_to
+        events.append(self._add_event("player_action_applied", action_payload))
 
         # Advance betting round / progress stages
         active_non_folded = [p for p in self.table.players if p.is_active and not p.folded]
@@ -532,7 +578,10 @@ class OnlinePokerEngineAdapter:
                 and len(active_non_folded) > 1
                 and self.table.stage != GameStage.SHOWDOWN
             ):
-                events.extend(self.advance_single_street())
+                street_events = self.advance_single_street()
+                if not street_events:
+                    break
+                events.extend(street_events)
                 active_non_folded = [p for p in self.table.players if p.is_active and not p.folded]
 
         events.append(self._add_event("state_updated", {"trigger": "player_action"}))
@@ -551,7 +600,12 @@ class OnlinePokerEngineAdapter:
     def current_turn_player_id(self) -> Optional[str]:
         if not self.table.players:
             return None
-        if self._game_over or self.table.stage == GameStage.SHOWDOWN:
+        if (
+            self._game_over
+            or not self._hand_in_progress
+            or self.table.stage == GameStage.SHOWDOWN
+            or self.is_all_in_lockdown()
+        ):
             return None
 
         idx = self.table.current_player_idx
@@ -564,3 +618,12 @@ class OnlinePokerEngineAdapter:
 
     def event_log(self) -> List[EngineEvent]:
         return self._events.copy()
+
+    @property
+    def event_sequence(self) -> int:
+        """Monotonic cursor for stale async work; unlike len(log), it never plateaus."""
+        return self._seq
+
+    @property
+    def has_started_hand(self) -> bool:
+        return self.table.hand_number > 0
