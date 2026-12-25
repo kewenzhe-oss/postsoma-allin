@@ -201,9 +201,27 @@ def test_cors_never_allows_credentials_for_arbitrary_origins():
     assert response.headers.get('access-control-allow-origin') != 'https://evil.example'
 
 
+@pytest.mark.parametrize('origin', [
+    'https://www.205033.xyz',
+    'https://205033.xyz',
+    'https://postsoma-allin.vercel.app',
+])
+def test_cors_allows_project_public_origins(origin):
+    with TestClient(app) as client:
+        response = client.options('/api/rooms', headers={
+            'Origin': origin,
+            'Access-Control-Request-Method': 'POST',
+        })
+    assert response.status_code == 200
+    assert response.headers.get('access-control-allow-origin') == origin
+    assert 'access-control-allow-credentials' not in response.headers
+
+
 def test_websocket_origin_check():
     assert is_origin_allowed(None)
     assert is_origin_allowed('http://localhost:5173')
+    assert is_origin_allowed('https://www.205033.xyz')
+    assert is_origin_allowed('https://postsoma-allin.vercel.app')
     assert not is_origin_allowed('https://evil.example')
 
 
