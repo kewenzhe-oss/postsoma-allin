@@ -60,8 +60,8 @@ const thinkingLabel = computed(() => {
   align-items: center;
   gap: 0.5rem;
   color: var(--accent-turn);
-  font-weight: 850;
-  font-size: 0.9rem;
+  font-weight: 700;
+  font-size: var(--text-sm);
 }
 
 .dots span {

@@ -13,6 +13,8 @@ const ROOM_EXPIRED_REASONS = new Set(['room_ttl_expired', 'game_over_retention_e
 const BYOK_MESSAGE_POLICY = [
   ['This endpoint is not enabled for this provider.', 'ENDPOINT_NOT_ALLOWED'],
   ['Use an approved hostname for the provider endpoint.', 'ENDPOINT_NOT_ALLOWED'],
+  ['Endpoint resolves to a non-public address.', 'ENDPOINT_NOT_ALLOWED'],
+  ['Could not resolve provider host.', 'NETWORK_ERROR'],
   ['Use an HTTPS endpoint without embedded credentials or fragments.', 'HTTPS_REQUIRED'],
   ['Invalid provider endpoint.', 'INVALID_ENDPOINT'],
   ['An endpoint is required for this provider.', 'MISSING_BASE_URL'],
@@ -21,7 +23,7 @@ const BYOK_MESSAGE_POLICY = [
 ]
 const ERROR_COPY = {
   ENDPOINT_NOT_ALLOWED: {
-    zh: '该主机未获站方核准。BYOK 请求由站方服务器代发，白名单可避免服务器被用来存取内网或任意第三方服务。请改用内置 Provider 或管理端已核准的 HTTPS 主机。',
+    zh: '该主机未获站方核准。BYOK 请求由站方服务器代发，白名单可避免服务器被用来访问内网或任意第三方服务。请改用内置 Provider 或管理端已核准的 HTTPS 主机。',
     en: 'This host is not approved by the site. The site server sends BYOK requests, so the host allowlist keeps it from reaching private networks or arbitrary third-party services. Use a built-in provider or an admin-approved HTTPS host.'
   },
   HTTPS_REQUIRED: {
@@ -112,16 +114,18 @@ async function readApiError(res, fallbackMessage) {
   }
   const detail = data?.detail
   let message = ''
+  let parsedCode = ''
   if (typeof detail === 'string') {
     message = detail
   } else if (Array.isArray(detail)) {
     message = detail[0]?.msg || detail[0]?.message || ''
   } else if (detail && typeof detail === 'object') {
     message = detail.message || detail.msg || ''
+    parsedCode = detail.error_code || detail.code || ''
   }
   if (!message && typeof data?.message === 'string') message = data.message
   const error = new Error(message || fallbackMessage)
-  error.code = `HTTP_${res.status}`
+  error.code = parsedCode ? normalizeErrorCode(parsedCode) : `HTTP_${res.status}`
   error.status = res.status
   return error
 }
@@ -290,10 +294,13 @@ export const useOnlineStore = defineStore('online', () => {
       if (!res.ok) throw await readApiError(res, 'Failed to create room')
       const data = await res.json()
 
-      // Save non-sensitive room mode in sessionStorage; BYOK config stays in memory only.
-      roomMode.value = mode
-      sessionStorage.setItem('roomMode', mode)
-      lastAiConfig.value = aiConfig ? { ...aiConfig } : null
+      // Reset previous match state only after the new room is confirmed created.
+      const prevMode = mode
+      const prevAiConfig = aiConfig ? { ...aiConfig } : null
+      resetRoomState()
+      roomMode.value = prevMode
+      sessionStorage.setItem('roomMode', prevMode)
+      lastAiConfig.value = prevAiConfig
       activeSocketKey = ''
       scrubLegacyByokStorage()
       saveToSession(data.room_id, data.player_id, data.player_token)
@@ -613,8 +620,15 @@ export const useOnlineStore = defineStore('online', () => {
     }
     revealedCards.value = newRevealed
 
-    // Fallback: if state says game_over but latestGameResult not yet set,
-    // synthesize from public_state.match_winner
+    // Fallback: if state says game_over, cancel any pending delay timer so
+    // reconnecting after a completed match never flashes an opponent disconnect overlay.
+    if (pub.game_status === 'game_over') {
+      if (gameOverTimer) {
+        clearTimeout(gameOverTimer)
+        gameOverTimer = null
+      }
+      isGameOverPending.value = false
+    }
     if (pub.game_status === 'game_over' && !latestGameResult.value) {
       const mw = pub.match_winner
       if (mw) {
@@ -651,15 +665,20 @@ export const useOnlineStore = defineStore('online', () => {
         review: { status: p.review_status || 'unavailable' }
       }
 
-      // If a hand just concluded, defer the game over modal popup by 3.5 seconds
+      // If a hand just concluded live, defer the game over modal popup by 3.5 seconds
       // so the decisive showdown and chip movements can be appreciated by the player.
-      if (latestHandResult.value) {
+      // Skip the delay when reconnecting to an already-finished room.
+      if (latestHandResult.value && publicState.value?.game_status !== 'game_over') {
         isGameOverPending.value = true
         if (gameOverTimer) clearTimeout(gameOverTimer)
         gameOverTimer = setTimeout(() => {
           isGameOverPending.value = false
         }, 3500)
       } else {
+        if (gameOverTimer) {
+          clearTimeout(gameOverTimer)
+          gameOverTimer = null
+        }
         isGameOverPending.value = false
       }
     }

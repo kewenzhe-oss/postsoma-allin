@@ -79,18 +79,18 @@ function restart() {
 
 <style scoped>
 .learning-questions { margin-block: 1rem; padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-panel-solid); color: var(--text-primary); }
-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
 caption { text-align: left; margin-block: .7rem; }
 th, td { text-align: left; padding: .6rem .3rem; border-bottom: 1px solid var(--border-strong); }
 header { display: flex; justify-content: space-between; gap: 1rem; color: var(--accent-primary); }
-h3 { margin-block: 1rem; font-size: 1rem; line-height: 1.6; }
+h3 { margin-block: 1rem; font-size: var(--text-base); line-height: 1.6; }
 .learning-options { display: grid; gap: .65rem; }
 button { min-height: 44px; padding: .75rem 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-panel-solid); color: var(--text-primary); font: inherit; line-height: 1.5; text-align: left; cursor: pointer; }
 button:hover:not(:disabled), button.selected { border-color: var(--accent-primary); }
 button:disabled { cursor: default; }
 button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
 .learning-feedback { margin-top: 1rem; padding: 1rem; border-left: 3px solid var(--accent-primary); }
-p, li { font-size: .95rem; line-height: 1.7; overflow-wrap: anywhere; }
+p, li { font-size: var(--text-base); line-height: 1.7; overflow-wrap: anywhere; }
 .learning-next { margin-top: 1rem; }
 .learning-boundary { color: var(--text-secondary); }
 summary { cursor: pointer; min-height: 44px; padding-block: .5rem; }

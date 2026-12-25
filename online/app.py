@@ -1,9 +1,14 @@
 import os
 import logging
 import re
+import shlex
 import sys
 from contextlib import asynccontextmanager
 from typing import Optional
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,19 +37,30 @@ class RoomAccessLogFilter(logging.Filter):
 room_access_log_filter = RoomAccessLogFilter()
 
 
+def _extract_worker_flags(tokens, source_prefix=""):
+    found = []
+    for index, argument in enumerate(tokens):
+        if argument in ("--workers", "-w"):
+            value = tokens[index + 1] if index + 1 < len(tokens) else ""
+            found.append((f"{source_prefix}{argument}", value))
+        elif argument.startswith("--workers="):
+            found.append((f"{source_prefix}--workers", argument.split("=", 1)[1]))
+        elif argument.startswith("-w") and len(argument) > 2:
+            found.append((f"{source_prefix}-w", argument[2:]))
+    return found
+
+
 def _configured_worker_count():
     """Return the effective Uvicorn/Gunicorn worker count, rejecting non-integers."""
     configured = []
     if "WEB_CONCURRENCY" in os.environ:
         configured.append(("WEB_CONCURRENCY", os.getenv("WEB_CONCURRENCY") or "1"))
 
-    argv = sys.argv
-    for index, argument in enumerate(argv):
-        if argument == "--workers":
-            value = argv[index + 1] if index + 1 < len(argv) else ""
-            configured.append(("--workers", value))
-        elif argument.startswith("--workers="):
-            configured.append(("--workers", argument.split("=", 1)[1]))
+    configured.extend(_extract_worker_flags(sys.argv))
+
+    gunicorn_args = os.getenv("GUNICORN_CMD_ARGS", "").strip()
+    if gunicorn_args:
+        configured.extend(_extract_worker_flags(shlex.split(gunicorn_args), source_prefix="GUNICORN_CMD_ARGS:"))
 
     worker_counts = []
     for source, raw_value in configured:
@@ -53,6 +69,36 @@ def _configured_worker_count():
         except ValueError as exc:
             raise RuntimeError(f"{source} must be an integer.") from exc
     return worker_counts
+
+
+def _acquire_single_worker_lock():
+    if fcntl is None or os.getenv("SINGLE_WORKER_LOCK_DISABLE") == "1":
+        return None
+    lock_path = os.getenv("SINGLE_WORKER_LOCK_PATH", "/tmp/postsoma-allin-online.lock")
+    lock_file = open(lock_path, "a+")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock_file.close()
+        raise RuntimeError(
+            "Another online API worker already holds the single-worker lock "
+            f"({lock_path}); rooms live in process memory so only one worker may run."
+        ) from None
+    lock_file.seek(0)
+    lock_file.truncate()
+    lock_file.write(f"{os.getpid()}\n")
+    lock_file.flush()
+    return lock_file
+
+
+def _release_single_worker_lock(lock_file):
+    if lock_file is None:
+        return
+    try:
+        if fcntl is not None:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    finally:
+        lock_file.close()
 
 
 @asynccontextmanager
@@ -70,12 +116,14 @@ async def lifespan(_app: FastAPI):
             f"{source}={workers}: rooms and connections live in process memory; "
             "the online API must run with exactly one worker."
         )
+    lock_file = _acquire_single_worker_lock()
     init_provider_client()
     try:
         yield
     finally:
         await room_manager.shutdown()
         await close_provider_client()
+        _release_single_worker_lock(lock_file)
 
 
 app = FastAPI(title="POSTSOMA ALLIN Online API", lifespan=lifespan)

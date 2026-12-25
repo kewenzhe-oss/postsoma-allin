@@ -1,7 +1,7 @@
 <template>
   <header class="room-top-bar">
     <div class="left">
-      <router-link to="/" class="room-brand-link" title="POSTSOMA · ALLIN">
+      <router-link to="/" class="room-brand-link" title="POSTSOMA · ALLIN" translate="no">
         <img
           src="/favicon.svg?v=2"
           alt="POSTSOMA · ALLIN"
@@ -17,7 +17,7 @@
         role="status"
         :aria-label="connectionLabel"
       ></div>
-      <h2 v-if="!isAiRoom" class="room-id"><span>{{ copy.room }}</span> {{ onlineStore.roomId }}</h2>
+      <h2 v-if="!isAiRoom" class="room-id"><span>{{ copy.room }}</span> <span translate="no">{{ onlineStore.roomId }}</span></h2>
       <div v-else class="ai-opponent">
         <span>{{ isZh ? 'AI 对战' : 'AI MATCH' }}</span>
         <strong>{{ onlineStore.opponentPlayer?.display_name || 'AI' }}</strong>
@@ -41,7 +41,7 @@
         :aria-expanded="historyOpen"
         aria-controls="room-side-panel"
       >
-        <el-icon><Reading /></el-icon><span class="button-label">{{ isZh ? '记录' : 'History' }}</span>
+        <el-icon aria-hidden="true"><Reading /></el-icon><span class="button-label">{{ isZh ? '记录' : 'History' }}</span>
       </el-button>
       <el-button
         v-if="canInviteOpponent"
@@ -52,7 +52,7 @@
         :class="{ 'is-copied': isCopied }"
         :aria-label="isCopied ? copy.copied : copy.copyInvite"
       >
-        <el-icon>
+        <el-icon aria-hidden="true">
           <Check v-if="isCopied" />
           <DocumentCopy v-else />
         </el-icon>
@@ -62,7 +62,7 @@
         {{ onlineStore.heroPlayer?.display_name || 'Hero' }}
       </div>
       <el-button @click="$emit('leave')" text class="leave-btn" size="small" :aria-label="copy.leave">
-        <el-icon><SwitchButton /></el-icon>
+        <el-icon aria-hidden="true"><SwitchButton /></el-icon>
       </el-button>
     </div>
   </header>
@@ -71,7 +71,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useOnlineStore } from '@/stores/online'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElIcon, ElMessage } from 'element-plus'
 import { DocumentCopy, SwitchButton, Check, Reading } from '@element-plus/icons-vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import { isZh } from '@/i18n/locale.js'
@@ -207,14 +207,16 @@ function stageLabel(value) {
 <style scoped>
 .room-top-bar {
   min-height: 58px;
-  background-color: rgba(8, 11, 15, 0.72);
-  backdrop-filter: blur(18px);
-  border-bottom: 1px solid var(--border-subtle);
+  background: var(--material-bar);
+  backdrop-filter: var(--blur-bar);
+  -webkit-backdrop-filter: var(--blur-bar);
+  border-bottom: 1px solid var(--hairline-border);
+  box-shadow: var(--specular-top);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 1.25rem;
-  z-index: 200;
+  z-index: var(--z-topbar);
   position: relative;
   flex-shrink: 0;
 }
@@ -282,10 +284,10 @@ function stageLabel(value) {
 
 .room-id {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   letter-spacing: 0;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .room-id span {
@@ -303,26 +305,26 @@ function stageLabel(value) {
 
 .ai-opponent span {
   color: var(--accent-primary);
-  font-size: 0.68rem;
-  font-weight: 850;
-  letter-spacing: 0.08em;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
 }
 
 .ai-opponent strong {
   max-width: 160px;
   overflow: hidden;
   color: var(--text-secondary);
-  font-size: 0.82rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .stage-badge {
   color: var(--text-primary);
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: 0.02em;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   padding: 0.34rem 0.75rem;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.055);
@@ -333,8 +335,8 @@ function stageLabel(value) {
 .player-identity {
   background-color: transparent;
   padding: 0;
-  font-size: 0.84rem;
-  font-weight: 750;
+  font-size: var(--text-sm);
+  font-weight: 600;
   color: var(--text-secondary);
   border: none;
 }
@@ -345,7 +347,7 @@ function stageLabel(value) {
   border-color: var(--border-subtle) !important;
   color: var(--accent-primary-strong) !important;
   border-radius: var(--radius-pill);
-  font-weight: 800;
+  font-weight: 700;
 }
 .handbook-btn:hover {
   background-color: rgba(217, 173, 88, 0.13) !important;
@@ -359,7 +361,7 @@ function stageLabel(value) {
   border-color: var(--border-subtle) !important;
   color: var(--text-secondary) !important;
   border-radius: var(--radius-pill);
-  font-weight: 800;
+  font-weight: 700;
 }
 .copy-btn:hover {
   background-color: rgba(217, 173, 88, 0.13) !important;
@@ -488,9 +490,8 @@ function stageLabel(value) {
     flex: 0 0 44px;
   }
 
-  .room-locale-switcher :deep(.locale-option) {
-    min-width: 40px;
-    padding: 0 0.38rem;
+  .room-locale-switcher {
+    padding: 0 0.55rem;
   }
 }
 </style>

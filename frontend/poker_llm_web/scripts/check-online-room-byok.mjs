@@ -631,31 +631,29 @@ for (const [name, source] of [
   assert.ok(!/[ \t]+$/m.test(source), `trailing whitespace in ${name}`)
 }
 
-// Provider/destination switching clears key + validation; stale responses guarded.
-const providerChangeBody = panelSource.slice(panelSource.indexOf('const onProviderChange'), panelSource.indexOf('const onBaseUrlInput'))
-assert.ok(providerChangeBody.includes("aiKey.value = ''"))
-assert.ok(providerChangeBody.includes('invalidateValidation()'))
+// Simplified direct endpoint form (no provider dropdown); destination host changes clear key + validation.
+assert.ok(!panelSource.includes('<el-select'))
+assert.ok(panelSource.includes('OFFICIAL_HOST_TO_PROVIDER'))
 const baseUrlBody = panelSource.slice(panelSource.indexOf('const onBaseUrlInput'), panelSource.indexOf('const cacheNonSensitiveConfig'))
 assert.ok(baseUrlBody.includes("aiKey.value = ''"))
 assert.ok(baseUrlBody.includes('invalidateValidation()'))
+assert.ok(panelSource.includes('extractEndpointHost'))
 assert.ok(panelSource.includes('requestId !== validationRequestId'))
 assert.ok(panelSource.includes('validationController.abort()'))
 assert.ok(panelSource.includes("url.protocol !== 'https:'"))
 assert.ok(panelSource.includes('endpointPolicyError'))
 assert.ok(panelSource.includes('classifyByokError'))
 assert.ok(panelSource.includes(':aria-label="copy.displayName"'))
-assert.ok(panelSource.includes(':aria-label="copy.aiProvider"'))
 assert.ok(panelSource.includes(':aria-label="apiKeyLabel"'))
 assert.ok(panelSource.includes('autocomplete="off"'))
 assert.ok(panelSource.includes('name="byok-api-key"'))
 assert.ok(panelSource.includes('spellcheck="false"'))
-assert.ok(panelSource.includes('.preset-chip {\n  min-height: 32px;'))
-assert.ok(panelSource.includes('.clear-key-btn,\n  .preset-chip {\n    min-height: 44px;'))
+assert.ok(panelSource.includes('.clear-key-btn {\n    min-height: 44px;'))
 assert.ok(playerSeatSource.includes('transform:translate(50%, -50%)'))
 assert.ok(playerSeatSource.includes('min-width:34px'))
 
 // Bilingual copy keys exist once in zh and once in en.
-for (const key of ['customEndpointHint', 'officialApiHint', 'endpointChangeHint', 'keyNotStoredHint', 'clearKey', 'connectionVerified', 'connectionFailed']) {
+for (const key of ['customEndpointHint', 'endpointChangeHint', 'keyClearedByHostChange', 'keyNotStoredHint', 'clearKey', 'connectionVerified', 'connectionFailed']) {
   const matches = panelSource.match(new RegExp(`${key}:`, 'g')) || []
   assert.equal(matches.length, 2, `expected zh/en copy for ${key}`)
 }

@@ -8,7 +8,17 @@ import {
   POT_ODDS_QUESTIONS_V1
 } from '../drills/pot-odds-v1.js'
 import {
+  POT_ODDS_CATALOG_VERSION,
+  POT_ODDS_QUESTION_CATALOG
+} from '../drills/pot-odds-catalog-v2.js'
+import {
+  RANGE_UPDATING_VERSION,
+  RANGE_UPDATING_QUESTIONS
+} from '../drills/range-updating-v1.js'
+import { DECISION_LABS } from '../drills/decision-labs-v1.js'
+import {
   L1_math_fact,
+  L2_enumerated_probability,
   L3_versioned_training_baseline
 } from './evidence-levels.js'
 
@@ -222,3 +232,90 @@ export const SCENARIO_01_SCENARIOS = adaptScenario01FromCanonicalSources()
 export const SCENARIO_01_SCENARIOS_BY_ID = Object.freeze(
   Object.fromEntries(SCENARIO_01_SCENARIOS.map((scenario) => [scenario.id, scenario]))
 )
+
+/**
+ * Registry of all admitted training tracks feeding the Five-Question unified hub.
+ * Each track keeps its own evidence level and storage boundary explicit.
+ */
+export const UNIFIED_FIVE_QUESTION_TRACKS = Object.freeze([
+  Object.freeze({
+    id: 'preflop-rfi',
+    toolId: 'preflop',
+    dimension: 'range',
+    evidenceLevel: L3_versioned_training_baseline,
+    sourceVersion: HU_BTN_RFI_RANGE_VERSION,
+    itemCount: HU_BTN_RFI_100BB_V1.length,
+    en: Object.freeze({
+      title: 'Preflop Range Drill',
+      summary: '169 HU Button 100 BB starting hands with frequency feedback.'
+    }),
+    zh: Object.freeze({
+      title: '翻前范围练习',
+      summary: '169 类单挑 Button 100 BB 起手牌与行动频率对照。'
+    })
+  }),
+  Object.freeze({
+    id: 'price-builder',
+    toolId: 'pot-odds',
+    dimension: 'price',
+    evidenceLevel: L1_math_fact,
+    sourceVersion: POT_ODDS_CATALOG_VERSION,
+    itemCount: POT_ODDS_QUESTION_CATALOG.length,
+    en: Object.freeze({
+      title: 'Price Builder (32 spots)',
+      summary: 'Pot odds, required equity, overbets, and break-even checks.'
+    }),
+    zh: Object.freeze({
+      title: '价格计算（32 题）',
+      summary: '底池赔率、最低所需权益、超池下注与保本阈值练习。'
+    })
+  }),
+  Object.freeze({
+    id: 'range-updating',
+    toolId: 'range-updating',
+    dimension: 'range',
+    evidenceLevel: L1_math_fact,
+    sourceVersion: RANGE_UPDATING_VERSION,
+    itemCount: RANGE_UPDATING_QUESTIONS.length,
+    en: Object.freeze({
+      title: 'Range Updating',
+      summary: 'Posterior range weights from supplied combos and likelihoods.'
+    }),
+    zh: Object.freeze({
+      title: '范围更新练习',
+      summary: '依据组合数与行动频率计算更新后的范围权重。'
+    })
+  }),
+  ...Object.entries(DECISION_LABS).map(([kind, lab]) => Object.freeze({
+    id: `lab-${kind}`,
+    toolId: kind,
+    dimension: kind === 'bluff' ? 'price' : (kind === 'position' ? 'risk' : 'hand'),
+    evidenceLevel: kind === 'bluff' || kind === 'position' ? L1_math_fact : L2_enumerated_probability,
+    sourceVersion: lab.version,
+    itemCount: lab.lessons.flatMap((lesson) => lesson.steps).length,
+    en: Object.freeze({
+      title: lab.title.en,
+      summary: lab.intro.en
+    }),
+    zh: Object.freeze({
+      title: lab.title.zh,
+      summary: lab.intro.zh
+    })
+  })),
+  Object.freeze({
+    id: 'betting-purpose',
+    toolId: 'betting-purpose',
+    dimension: 'risk',
+    evidenceLevel: L3_versioned_training_baseline,
+    sourceVersion: 'betting-purpose-v1',
+    itemCount: 12,
+    en: Object.freeze({
+      title: 'Betting Purpose Cases',
+      summary: '3 fixed cases (12 follow-ups) comparing value vs checking.'
+    }),
+    zh: Object.freeze({
+      title: '下注目的与相对牌力',
+      summary: '3 个固定案例（共 12 个追问），比较价值来源与过牌收益。'
+    })
+  })
+])

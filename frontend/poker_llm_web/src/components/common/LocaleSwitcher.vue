@@ -1,31 +1,27 @@
 <template>
-  <div
+  <button
+    type="button"
     class="locale-switcher"
-    role="group"
-    :aria-label="copy.groupLabel"
+    :aria-label="copy.ariaLabel"
+    :title="copy.ariaLabel"
+    @click="toggleLocale"
   >
-    <button
-      type="button"
-      class="locale-option"
-      :class="{ active: isZh }"
-      :aria-pressed="isZh"
-      :aria-label="copy.zhLabel"
-      @click="setLocale('zh-CN')"
+    <svg
+      class="locale-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
     >
-      中文
-    </button>
-    <span class="locale-divider" aria-hidden="true">|</span>
-    <button
-      type="button"
-      class="locale-option"
-      :class="{ active: !isZh }"
-      :aria-pressed="!isZh"
-      :aria-label="copy.enLabel"
-      @click="setLocale('en')"
-    >
-      EN
-    </button>
-  </div>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <path d="M12 3a13.5 13.5 0 0 1 3.6 9 13.5 13.5 0 0 1-3.6 9 13.5 13.5 0 0 1-3.6-9A13.5 13.5 0 0 1 12 3Z" />
+    </svg>
+    <span class="locale-label" translate="no">{{ copy.label }}</span>
+  </button>
 </template>
 
 <script setup>
@@ -34,68 +30,73 @@ import { isZh, setLocale } from '@/i18n/locale.js'
 
 const copy = computed(() => isZh.value
   ? {
-      groupLabel: '界面语言',
-      zhLabel: '使用简体中文',
-      enLabel: 'Switch to English'
+      label: 'EN',
+      ariaLabel: 'Switch to English'
     }
   : {
-      groupLabel: 'Interface language',
-      zhLabel: '切换到简体中文',
-      enLabel: 'Use English'
+      label: '中文',
+      ariaLabel: '切换到简体中文'
     })
+
+const toggleLocale = () => {
+  setLocale(isZh.value ? 'en' : 'zh-CN')
+}
 </script>
 
 <style scoped>
 .locale-switcher {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  padding: 2px;
-  color: var(--text-tertiary);
-  background: rgba(8, 11, 15, 0.72);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  backdrop-filter: blur(14px);
-}
-
-.locale-option {
+  justify-content: center;
+  gap: 0.35rem;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 0.7rem;
-  color: var(--text-tertiary);
-  background: transparent;
-  border: 0;
+  padding: 0 0.72rem;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--hairline-border);
   border-radius: var(--radius-pill);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   font: inherit;
-  font-size: 0.76rem;
-  font-weight: 850;
-  letter-spacing: 0.04em;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.14s var(--ease-apple);
 }
 
-.locale-option:hover {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.06);
+.locale-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--accent-primary);
 }
 
-.locale-option.active {
-  color: var(--text-inverse);
-  background: var(--accent-primary-strong);
+.locale-label {
+  line-height: 1;
 }
 
-.locale-option:focus-visible {
-  outline: 2px solid var(--text-primary);
+.locale-switcher:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) {
+  .locale-switcher:hover {
+    border-color: var(--border-strong);
+    background: rgba(255, 255, 255, 0.09);
+  }
+}
+
+.locale-switcher:focus-visible {
+  outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
 
-.locale-divider {
-  color: var(--border-strong);
-  user-select: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .locale-option {
+  .locale-switcher {
     transition: none;
   }
 }

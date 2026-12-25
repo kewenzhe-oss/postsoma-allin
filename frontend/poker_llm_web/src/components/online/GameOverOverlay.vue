@@ -219,10 +219,10 @@
         {{ isZh ? '刷新页面后 API Key 不会保留。开始新一局前需要重新填写 AI 设置。' : 'Your API key is not kept after a page refresh. Re-enter the AI settings before starting another match.' }}
       </p>
       <div class="go-actions">
-        <button class="btn-rematch" @click="emit('rematch')">
+        <button type="button" class="btn-rematch" @click="emit('rematch')">
           {{ rematchLabel }}
         </button>
-        <button class="btn-lobby" @click="emit('back-to-lobby')">
+        <button type="button" class="btn-lobby" @click="emit('back-to-lobby')">
           {{ isZh ? '返回大厅' : 'Back to Lobby' }}
         </button>
       </div>
@@ -454,12 +454,12 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 .review-header h3 {
   color: var(--text-primary);
-  font-size: 1rem;
-  font-weight: 800;
+  font-size: var(--text-base);
+  font-weight: 700;
 }
 .review-sample {
   color: var(--text-tertiary);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   margin-top: 0.15rem;
 }
 .style-badge {
@@ -470,8 +470,8 @@ const isDecidingPlayerWinner = (playerId) => {
   background: rgba(217, 173, 88, 0.14);
   border: 1px solid rgba(217, 173, 88, 0.35);
   color: var(--accent-primary-strong);
-  font-size: 0.75rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
 }
 .review-stats {
   display: grid;
@@ -490,13 +490,13 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 .stat-tile span, .stat-tile small {
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   line-height: 1.3;
 }
 .stat-tile strong {
   color: var(--accent-turn);
-  font-size: 1.05rem;
-  font-weight: 800;
+  font-size: var(--text-base);
+  font-weight: 700;
 }
 .review-sections {
   display: flex;
@@ -517,22 +517,22 @@ const isDecidingPlayerWinner = (playerId) => {
   border-color: rgba(217, 173, 88, 0.25);
 }
 .review-block-label {
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--accent-primary-strong);
   text-transform: uppercase;
 }
 .review-text {
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .review-status-note {
   color: var(--text-tertiary);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 .review-fallback-row {
@@ -549,8 +549,8 @@ const isDecidingPlayerWinner = (playerId) => {
   border: 1px solid rgba(217, 173, 88, 0.38);
   background: rgba(217, 173, 88, 0.12);
   color: var(--accent-primary-strong);
-  font-size: 0.78rem;
-  font-weight: 750;
+  font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
 }
 .btn-retry-review:hover {
@@ -571,8 +571,8 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 .improvement-num {
   flex-shrink: 0;
-  font-size: 0.7rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   color: var(--text-inverse);
   background: var(--accent-primary);
   border-radius: 6px;
@@ -581,12 +581,13 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 .improvement-copy {
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 /* ── Overlay: covers table area, not header ──────── */
 .game-over-overlay {
+  overscroll-behavior: contain;
   position: absolute;
   inset: 0;
   display: flex;
@@ -594,9 +595,10 @@ const isDecidingPlayerWinner = (playerId) => {
   justify-content: center;
   overflow-y: auto;
   padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
-  background-color: rgba(5, 8, 12, 0.82);
-  backdrop-filter: blur(4px);
-  z-index: 200;
+  background: var(--material-backdrop);
+  backdrop-filter: var(--blur-backdrop);
+  -webkit-backdrop-filter: var(--blur-backdrop);
+  z-index: var(--z-overlay);
   /* Prevent overlay bleeding into header via pointer-events */
   pointer-events: all;
   outline: none;
@@ -604,9 +606,9 @@ const isDecidingPlayerWinner = (playerId) => {
 
 /* ── Card ─────────────────────────────────────────── */
 .game-over-card {
-  background-color: var(--bg-panel-solid);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
+  background: var(--material-sheet);
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
   padding:clamp(1rem,3vw,2rem);
   min-width:0;
   max-height:none;
@@ -616,7 +618,7 @@ const isDecidingPlayerWinner = (playerId) => {
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--specular-top), var(--shadow-lg);
   text-align: center;
 }
 
@@ -631,7 +633,7 @@ const isDecidingPlayerWinner = (playerId) => {
 .go-title {
   margin: 0;
   font-size: 22px;
-  font-weight: 900;
+  font-weight: 700;
   letter-spacing: 0;
   color: var(--text-primary);
   text-transform: none;
@@ -647,9 +649,9 @@ const isDecidingPlayerWinner = (playerId) => {
 
 .winner-label {
   display: block;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--tracking-caps);
   color: var(--success);
   margin-bottom: 0.6rem;
 }
@@ -663,7 +665,7 @@ const isDecidingPlayerWinner = (playerId) => {
 
 .winner-name {
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -684,9 +686,9 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 
 .stacks-label {
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--tracking-caps);
   color: var(--text-tertiary);
   margin-bottom: 4px;
 }
@@ -704,7 +706,7 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 
 .settlement-detail {
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
@@ -724,8 +726,9 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 
 .stack-chips {
+  font-variant-numeric: tabular-nums;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--accent-turn);
 }
 
@@ -793,14 +796,14 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 
 .recap-badge {
-  font-size: 11px;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--accent-turn);
 }
 
 .recap-ended-by {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-tertiary);
   text-transform: uppercase;
@@ -823,9 +826,9 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 
 .recap-label {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   color: var(--text-tertiary);
 }
 
@@ -872,8 +875,8 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 
 .recap-winner-tag {
-  font-size: 9px;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   color: #79d890;
   background-color: rgba(121, 216, 144, 0.15);
   padding: 1px 6px;
@@ -891,7 +894,7 @@ const isDecidingPlayerWinner = (playerId) => {
 }
 
 .recap-player-desc {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
   text-align: center;
   line-height: 1.25;
@@ -916,7 +919,7 @@ const isDecidingPlayerWinner = (playerId) => {
   border-radius: var(--radius-sm);
   background: rgba(217, 173, 88, 0.08);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 

@@ -343,3 +343,209 @@ async def test_all_in_runout_pauses_on_disconnect_and_resumes_on_reconnect():
         assert session._runout_task is not None and not session._runout_task.done()
     finally:
         session.cleanup()
+
+
+# ── EGM Round 2 Hardening Tests ─────────────────────────────────────────────
+
+def test_client_identity_uses_rightmost_trusted_xff_hop(monkeypatch):
+    from online.routes import _client_identity
+    monkeypatch.setenv('TRUST_PROXY_HEADERS', '1')
+    monkeypatch.setenv('TRUSTED_PROXY_HOPS', '1')
+    req = SimpleNamespace(
+        headers={'x-forwarded-for': '203.0.113.99, 198.51.100.42'},
+        client=SimpleNamespace(host='127.0.0.1'),
+    )
+    assert _client_identity(req) == '198.51.100.42'
+
+    monkeypatch.setenv('TRUSTED_PROXY_HOPS', '2')
+    assert _client_identity(req) == '203.0.113.99'
+
+    # Invalid spoofed XFF falls back safely to client host
+    bad_req = SimpleNamespace(
+        headers={'x-forwarded-for': 'not-an-ip'},
+        client=SimpleNamespace(host='127.0.0.1'),
+    )
+    assert _client_identity(bad_req) == '127.0.0.1'
+
+
+def test_room_manager_enforces_per_ip_limit_and_join_timeout():
+    manager = RoomManager(room_ttl_seconds=1800.0, room_join_timeout_seconds=10.0, max_rooms_per_ip=2)
+    r1, _ = manager.create_room('hvsh', creator_ip='198.51.100.1')
+    r2, _ = manager.create_room('hvsh', creator_ip='198.51.100.1')
+    with pytest.raises(RoomCapacityError, match='PER_IP_ROOM_LIMIT'):
+        manager.create_room('hvsh', creator_ip='198.51.100.1')
+    # A different IP can still create a room
+    r3, _ = manager.create_room('hvsh', creator_ip='198.51.100.2')
+    assert len({r1, r2, r3}) == 3
+
+
+@pytest.mark.asyncio
+async def test_validate_host_ip_safety_rejects_empty_dns():
+    from unittest.mock import patch
+    from online.ai_providers import validate_host_ip_safety
+    fake_loop = SimpleNamespace(getaddrinfo=AsyncMock(return_value=[]))
+    with patch('online.ai_providers.asyncio.get_running_loop', return_value=fake_loop):
+        with pytest.raises(ProviderConfigError) as exc_info:
+            await validate_host_ip_safety('https://api.gptsapi.net/v1/chat/completions')
+    assert exc_info.value.code == 'NETWORK_ERROR'
+
+
+@pytest.mark.asyncio
+async def test_validate_host_ip_safety_fake_ip_proxy_opt_in(monkeypatch):
+    from unittest.mock import patch
+    from online.ai_providers import validate_host_ip_safety
+
+    def fake_addr(ip):
+        return SimpleNamespace(getaddrinfo=AsyncMock(return_value=[(2, 1, 6, '', (ip, 443))]))
+
+    monkeypatch.delenv('BYOK_ALLOW_FAKE_IP_PROXY', raising=False)
+    with patch('online.ai_providers.asyncio.get_running_loop', return_value=fake_addr('198.18.0.98')):
+        with pytest.raises(ProviderConfigError) as exc_info:
+            await validate_host_ip_safety('https://api.gptsapi.net/v1/chat/completions')
+    assert exc_info.value.code == 'ENDPOINT_NOT_ALLOWED'
+
+    monkeypatch.setenv('BYOK_ALLOW_FAKE_IP_PROXY', '1')
+    with patch('online.ai_providers.asyncio.get_running_loop', return_value=fake_addr('198.18.0.98')):
+        await validate_host_ip_safety('https://api.gptsapi.net/v1/chat/completions')
+
+    for blocked_ip in ('127.0.0.1', '192.168.1.1'):
+        with patch('online.ai_providers.asyncio.get_running_loop', return_value=fake_addr(blocked_ip)):
+            with pytest.raises(ProviderConfigError) as exc_info:
+                await validate_host_ip_safety('https://api.gptsapi.net/v1/chat/completions')
+        assert exc_info.value.code == 'ENDPOINT_NOT_ALLOWED'
+
+
+@pytest.mark.asyncio
+async def test_post_json_bounded_rejects_oversized_response():
+    from online.ai_providers import post_json_bounded
+
+    class _FakeResp:
+        status_code = 200
+        content = b'{"x":"' + (b'a' * 1024) + b'"}'
+
+        def json(self):
+            return {'ok': True}
+
+    class _FakeClient:
+        async def post(self, *args, **kwargs):
+            return _FakeResp()
+
+    with pytest.raises(ProviderConfigError) as exc_info:
+        await post_json_bounded(
+            _FakeClient(), 'https://api.openai.com/v1/chat/completions',
+            headers={}, json_payload={}, max_bytes=128,
+        )
+    assert exc_info.value.code == 'RESPONSE_TOO_LARGE'
+
+
+def test_configured_worker_count_catches_short_w_and_gunicorn_env(monkeypatch):
+    from online.app import _configured_worker_count
+    monkeypatch.delenv('WEB_CONCURRENCY', raising=False)
+    monkeypatch.setenv('GUNICORN_CMD_ARGS', '-w 3')
+    monkeypatch.setattr('sys.argv', ['gunicorn', 'online.app:app'])
+    assert ('GUNICORN_CMD_ARGS:-w', 3) in _configured_worker_count()
+
+    monkeypatch.delenv('GUNICORN_CMD_ARGS', raising=False)
+    monkeypatch.setattr('sys.argv', ['gunicorn', '-w4', 'online.app:app'])
+    assert ('-w', 4) in _configured_worker_count()
+
+
+def test_create_room_returns_structured_byok_error_code(monkeypatch):
+    monkeypatch.setenv('RATE_LIMIT_ENABLED', '0')
+    client = TestClient(app)
+    res = client.post('/api/rooms', json={
+        'mode': 'human_vs_ai',
+        'display_name': 'Alice',
+        'ai_config': {
+            'provider_name': 'custom',
+            'model': 'gpt-4o-mini',
+            'api_key': 'sk-test',
+            'base_url': 'https://evil.example.com/v1',
+        },
+    })
+    assert res.status_code == 422
+    detail = res.json()['detail']
+    assert isinstance(detail, dict)
+    assert detail['error_code'] == 'ENDPOINT_NOT_ALLOWED'
+
+
+@pytest.mark.asyncio
+async def test_patch_room_ai_config_validates_token_and_updates_config(monkeypatch):
+    monkeypatch.setenv('RATE_LIMIT_ENABLED', '0')
+    client = TestClient(app)
+    create = client.post('/api/rooms', json={
+        'mode': 'human_vs_ai',
+        'display_name': 'Alice',
+        'ai_config': {
+            'provider_name': 'openai',
+            'model': 'gpt-4o-mini',
+            'api_key': 'sk-old',
+        },
+    })
+    assert create.status_code == 200
+    body = create.json()
+    rid = body['room_id']
+    try:
+        bad = client.patch(f'/api/rooms/{rid}/ai-config', json={
+            'player_token': 'wrong-token',
+            'ai_config': {'provider_name': 'openai', 'model': 'gpt-4o', 'api_key': 'sk-new'},
+        })
+        assert bad.status_code == 403
+
+        ok = client.patch(f'/api/rooms/{rid}/ai-config', json={
+            'player_token': body['player_token'],
+            'ai_config': {'provider_name': 'openai', 'model': 'gpt-4o', 'api_key': 'sk-new'},
+        })
+        assert ok.status_code == 200
+        assert room_manager.get_room(rid).ai_config['model'] == 'gpt-4o'
+    finally:
+        room_manager.delete_room(rid)
+
+
+def test_disconnect_after_game_over_does_not_mark_player_absent():
+    session = GameSession('egm-gameover', 'hvsh')
+    session.add_player('p1', 'One')
+    session.add_player('p2', 'Two')
+    session.adapter._game_over = True
+    try:
+        session.set_presence('p2', False, left=False)
+        assert 'p2' not in session.absent_players
+    finally:
+        session.cleanup()
+
+
+def test_preflop_only_raise_does_not_count_as_bluff_showdown():
+    tracker = OpponentModelTracker('hero', 'Alice')
+    tracker.new_hand(1)
+    tracker.observe_action('hero', 'RAISE', 30, 'preflop')
+    tracker.observe_hand_result(
+        1,
+        winners=[{'player_id': 'ai_seat'}],
+        ai_player_id='ai_seat',
+        ended_by='showdown',
+        showdown_info={'players': [{'player_id': 'hero', 'hand_name': 'High Card'}]},
+    )
+    assert tracker.summarize().bluff_showdown_count == 0
+
+
+def test_cross_stack_hand_eval_golden_fixture():
+    import json
+    from pathlib import Path
+    from poker_engine import Card, Player, PokerTable, Suit
+
+    fixture_path = Path(__file__).resolve().parent / 'fixtures' / 'hand-eval-golden.json'
+    cases = json.loads(fixture_path.read_text(encoding='utf-8'))
+
+    suit_map = {'S': Suit.SPADE, 'H': Suit.HEART, 'D': Suit.DIAMOND, 'C': Suit.CLUB}
+    rank_map = {'2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, 'T': 10, '10': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14}
+
+    def parse_card(code: str) -> Card:
+        return Card(suit=suit_map[code[-1]], value=rank_map[code[:-1]])
+
+    for case in cases:
+        table = PokerTable()
+        player = Player('hero', 1000)
+        player.hand = [parse_card(c) for c in case['hole']]
+        table.community_cards = [parse_card(c) for c in case['board']]
+        hand_rank, _ = table.evaluate_hand(player)
+        assert hand_rank.value == case['expected_py_rank'], f"{case['name']}: got {hand_rank.value}, expected {case['expected_py_rank']}"

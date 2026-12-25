@@ -16,8 +16,8 @@ import httpx
 
 from online.ai_schemas import AIDecisionRequest, AIDecision
 from online.ai_providers import (
-    outbound_semaphore, provider_client, provider_headers, resolve_provider_endpoint,
-    validate_host_ip_safety,
+    ProviderConfigError, outbound_semaphore, post_json_bounded, provider_client,
+    provider_headers, resolve_provider_endpoint, validate_host_ip_safety,
 )
 from online.ai_action_parser import parse_response
 
@@ -32,14 +32,25 @@ class PokerAIEngine:
         provider_key = ai_config.get('provider_name', '').strip().lower()
         model = ai_config.get('model', '')
         endpoint, protocol = resolve_provider_endpoint(provider_key, model, ai_config.get('base_url'))
-        await validate_host_ip_safety(endpoint)
+        total_hands = int((observations.get('match_outcome') or {}).get('total_hands') or 0)
+        if total_hands < 6:
+            sample_rule = (
+                f'- Only {total_hands} hand(s) were played. Use a cautious small-sample label '
+                '(e.g. "小样本观察 / Small-Sample Observation") and focus strictly on concrete '
+                'spot-by-spot pot-odds, position, and bet-sizing observations. Do NOT invent a permanent player archetype verdict.\n'
+            )
+        else:
+            sample_rule = (
+                '- Be direct, specific, and insightful like a poker coach, explicitly noting the observed hand count '
+                'as context for any tendency claim (L5 coaching observation, not solver truth).\n'
+            )
         prompt = (
             'Analyze the human player\'s performance in this completed heads-up Texas Hold\'em match using only the public match data below.\n'
             'Return ONLY a valid JSON object with two keys: "zh" (Simplified Chinese) and "en" (English).\n'
             'Each of "zh" and "en" MUST be an object with these exact 5 keys:\n'
             '{\n'
-            '  "style_label": "2-6 word player archetype tag (e.g. 松凶激进型 / Loose-Aggressive)",\n'
-            '  "style_verdict": "1-2 concise sentences diagnosing the player\'s overall playing style and risk appetite across the match.",\n'
+            '  "style_label": "2-6 word observation tag (e.g. 松凶激进型 / Loose-Aggressive, or 小样本观察 / Small-Sample Observation)",\n'
+            '  "style_verdict": "1-2 concise sentences summarizing the observed style and risk appetite across the completed hands.",\n'
             '  "play_pattern": "1-2 concise sentences detailing preflop entry/raise/shove habits, postflop aggression vs passivity, bet sizing, and showdown tendencies.",\n'
             '  "data_summary": "1-2 concise sentences interpreting the numerical metrics (VPIP, PFR, fold-to-pressure, showdown win rate, river pressure, all-ins).",\n'
             '  "improvements": ["3 concise, actionable adjustments citing real hand numbers or spots from hand_summaries and explaining the better alternative line."]\n'
@@ -47,15 +58,22 @@ class PokerAIEngine:
             'Rules:\n'
             '- Output raw JSON only (no markdown fences, no commentary outside JSON).\n'
             '- Ground every claim in statistics, match_outcome, and hand_summaries (never fabricate hidden cards).\n'
-            '- Be direct, specific, and insightful like a poker coach. Avoid generic filler or hedging disclaimers such as "sample is small so cannot judge definitively".\n\n'
+            + sample_rule
+            + '\n'
             + json.dumps(observations, ensure_ascii=False)
         )
         api_key = ai_config.get('api_key', '')
         if protocol == 'gemini':
-            return await _call_gemini(endpoint, api_key, prompt, max_tokens=3600, timeout_seconds=60.0)
-        return await _call_openai_compat(endpoint, api_key, model, prompt, max_tokens=3600, timeout_seconds=60.0)
+            return await _call_gemini(
+                endpoint, api_key, prompt, max_tokens=3600, timeout_seconds=60.0,
+                lane='review', max_bytes=1_048_576, validate_dns=True,
+            )
+        return await _call_openai_compat(
+            endpoint, api_key, model, prompt, max_tokens=3600, timeout_seconds=60.0,
+            lane='review', max_bytes=1_048_576, validate_dns=True,
+        )
 
-    async def decide(self, request: AIDecisionRequest, ai_config: dict) -> AIDecision:
+    async def decide(self, request: AIDecisionRequest, ai_config: dict, retry_hint: Optional[str] = None) -> AIDecision:
         available = request.available_actions
         if not available:
             return AIDecision(action="FOLD", parse_status="emergency_fallback",
@@ -68,17 +86,18 @@ class PokerAIEngine:
 
         try:
             endpoint, protocol = resolve_provider_endpoint(provider_key, model, custom_url)
-            await validate_host_ip_safety(endpoint)
         except ValueError:
             return self._fallback(available, "invalid provider configuration", to_call=request.to_call)
 
         prompt = _build_prompt(request)
+        if retry_hint:
+            prompt += f"\nCorrection: your previous reply failed validation ({retry_hint}). Reply ONLY with valid Reason and legal Decision.\n"
 
         try:
             if protocol == "gemini":
-                raw = await _call_gemini(endpoint, api_key, prompt, retry=False)
+                raw = await _call_gemini(endpoint, api_key, prompt, retry=False, lane='live', validate_dns=True)
             else:
-                raw = await _call_openai_compat(endpoint, api_key, model, prompt, retry=False)
+                raw = await _call_openai_compat(endpoint, api_key, model, prompt, retry=False, lane='live', validate_dns=True)
 
             result = parse_response(raw, available)
             if result.action == "RAISE" and result.amount is None:
@@ -205,8 +224,13 @@ def _positive_float_env(name: str, default: float) -> float:
     return value if value > 0 else default
 
 
-def ai_turn_timeout() -> float:
-    return _positive_float_env("AI_TIMEOUT", 25.0)
+def ai_turn_timeout(model: str = "") -> float:
+    if os.getenv("AI_TIMEOUT"):
+        return _positive_float_env("AI_TIMEOUT", 25.0)
+    name = (model or "").lower()
+    if any(marker in name for marker in _REASONING_MODEL_MARKERS):
+        return _positive_float_env("AI_REASONING_TIMEOUT", 55.0)
+    return 25.0
 
 
 def _get_http_timeout(timeout_seconds: float) -> httpx.Timeout:
@@ -248,17 +272,39 @@ def extract_provider_text(protocol: str, data: dict) -> str:
     return text.strip()
 
 
-async def _provider_json(endpoint: str, protocol: str, api_key: str, payload: dict, timeout_seconds: Optional[float], retry: bool) -> dict:
-    budget = timeout_seconds if timeout_seconds is not None else ai_turn_timeout()
+async def _provider_json(
+    endpoint: str,
+    protocol: str,
+    api_key: str,
+    payload: dict,
+    timeout_seconds: Optional[float],
+    retry: bool,
+    *,
+    lane: str = "live",
+    max_bytes: int = 262_144,
+    validate_dns: bool = False,
+) -> dict:
+    budget = timeout_seconds if timeout_seconds is not None else ai_turn_timeout(str(payload.get("model") or ""))
 
     async def request() -> dict:
-        async with outbound_semaphore(), provider_client(_get_http_timeout(budget)) as client:
+        if validate_dns:
+            await validate_host_ip_safety(endpoint)
+        async with outbound_semaphore(lane), provider_client(_get_http_timeout(budget)) as client:
             attempts = 2 if retry else 1
             for attempt in range(attempts):
                 try:
-                    response = await client.post(endpoint, headers=provider_headers(protocol, api_key), json=payload)
-                    response.raise_for_status()
-                    return response.json()
+                    status_code, data = await post_json_bounded(
+                        client,
+                        endpoint,
+                        headers=provider_headers(protocol, api_key),
+                        json_payload=payload,
+                        max_bytes=max_bytes,
+                    )
+                    if status_code >= 400:
+                        req = httpx.Request("POST", endpoint)
+                        resp = httpx.Response(status_code, request=req)
+                        raise httpx.HTTPStatusError(f"HTTP {status_code}", request=req, response=resp)
+                    return data
                 except (httpx.TimeoutException, httpx.RequestError):
                     if attempt + 1 == attempts:
                         raise
@@ -302,15 +348,41 @@ def build_connection_test_payload(model: str, prompt: str = "Reply with OK only.
     return build_openai_payload(model, prompt, max_tokens)
 
 
-async def _call_openai_compat(endpoint: str, api_key: str, model: str, prompt: str, max_tokens: Optional[int] = None, timeout_seconds: Optional[float] = None, *, retry: bool = True) -> str:
+async def _call_openai_compat(
+    endpoint: str,
+    api_key: str,
+    model: str,
+    prompt: str,
+    max_tokens: Optional[int] = None,
+    timeout_seconds: Optional[float] = None,
+    *,
+    retry: bool = True,
+    lane: str = 'live',
+    max_bytes: int = 262_144,
+    validate_dns: bool = False,
+) -> str:
     if max_tokens is None:
         max_tokens = _turn_token_budget(model)
     payload = build_openai_payload(model, prompt, max_tokens)
-    data = await _provider_json(endpoint, 'openai', api_key, payload, timeout_seconds, retry)
+    data = await _provider_json(
+        endpoint, 'openai', api_key, payload, timeout_seconds, retry,
+        lane=lane, max_bytes=max_bytes, validate_dns=validate_dns,
+    )
     return extract_provider_text('openai', data)
 
 
-async def _call_gemini(endpoint: str, api_key: str, prompt: str, max_tokens: int = 1000, timeout_seconds: Optional[float] = None, *, retry: bool = True) -> str:
+async def _call_gemini(
+    endpoint: str,
+    api_key: str,
+    prompt: str,
+    max_tokens: int = 1000,
+    timeout_seconds: Optional[float] = None,
+    *,
+    retry: bool = True,
+    lane: str = 'live',
+    max_bytes: int = 262_144,
+    validate_dns: bool = False,
+) -> str:
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -324,7 +396,10 @@ async def _call_gemini(endpoint: str, api_key: str, prompt: str, max_tokens: int
             {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
         ]
     }
-    data = await _provider_json(endpoint, 'gemini', api_key, payload, timeout_seconds, retry)
+    data = await _provider_json(
+        endpoint, 'gemini', api_key, payload, timeout_seconds, retry,
+        lane=lane, max_bytes=max_bytes, validate_dns=validate_dns,
+    )
     try:
         return extract_provider_text('gemini', data)
     except ValueError:

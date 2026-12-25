@@ -1,3 +1,5 @@
+import { emitTrainingStorageUpdate } from './trainingEvents.js'
+
 // Shared browser-storage helpers for the training drills. Every function fails
 // soft: a drill keeps working in memory when storage is blocked or corrupted.
 
@@ -25,6 +27,7 @@ export const safeWriteJson = (key, value) => {
   if (!storage) return false
   try {
     storage.setItem(key, JSON.stringify(value))
+    emitTrainingStorageUpdate()
     return true
   } catch {
     return false

@@ -328,6 +328,12 @@ class GameSession:
                 self._recover_stalled_ai_turn()
             return
 
+        if not left and self.adapter._game_over:
+            # A finished match stays viewable during retention; leaving a tab closed
+            # after game_over must not trigger a false "opponent disconnected" pause.
+            self._notify_activity()
+            return
+
         self.absent_players[player_id] = 'left' if left else 'disconnected'
         self._pause_turn_timer()
         self._cancel_delayed_start()
@@ -472,6 +478,17 @@ class GameSession:
             self._paused_turn_player_id = None
             self.turn_timer_task = asyncio.create_task(self._turn_timer_routine(current_turn, remaining))
 
+    async def update_ai_config(self, player_id: str, new_ai_config: dict) -> None:
+        if self.closed or self.mode != "human_vs_ai" or player_id == AI_SEAT_ID:
+            return
+        async with self._ai_lock:
+            self.ai_config = dict(new_ai_config)
+            self._cancel_review_key_scrub()
+            if self.adapter._game_over and self._review_status == 'error':
+                self._schedule_review_key_scrub()
+        if self._ai_turn_stalled():
+            self._restart_turn_timer()
+
     async def _ai_turn_routine(self):
         """
         Build AIDecisionRequest → call PokerAIEngine → submit action → broadcast thought.
@@ -503,15 +520,23 @@ class GameSession:
                 version = (request.hand_number, request.stage, self.adapter.event_sequence)
                 loop = asyncio.get_running_loop()
                 turn_started = loop.time()
-                deadline = turn_started + ai_turn_timeout()
+                try:
+                    budget = ai_turn_timeout((self.ai_config or {}).get("model", ""))
+                except TypeError:
+                    budget = ai_turn_timeout()
+                deadline = turn_started + budget
+                retry_hint: Optional[str] = None
                 for _ in range(2):
                     remaining = deadline - loop.time()
                     if remaining <= 0:
                         break
                     try:
-                        decision = await asyncio.wait_for(
-                            _ai_engine.decide(request, self.ai_config), timeout=remaining,
+                        call_coro = (
+                            _ai_engine.decide(request, self.ai_config, retry_hint=retry_hint)
+                            if retry_hint is not None
+                            else _ai_engine.decide(request, self.ai_config)
                         )
+                        decision = await asyncio.wait_for(call_coro, timeout=remaining)
                     except asyncio.TimeoutError:
                         break
                     # Pad only the shortfall so slow LLM calls add no extra delay.
@@ -522,6 +547,7 @@ class GameSession:
                     if (self._current_hand_number, current.stage, self.adapter.event_sequence) != version or self.adapter.current_turn_player_id() != AI_SEAT_ID:
                         return
                     if decision.parse_status == "emergency_fallback":
+                        retry_hint = decision.fallback_reason or "invalid response format"
                         continue
                     profile = self._opponent_model.summarize() if self._opponent_model else None
                     reason_text = decision.reason or 'No explanation provided by the model.'

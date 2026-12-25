@@ -39,7 +39,7 @@ POSTSOMA · ALLIN 是一个开源的扑克决策思考工具。它通过 **Hand 
 - **牌面变化练习**：12 道转牌成牌判断题，每轮 6 题；保持手牌与翻牌不变，只替换转牌，覆盖同花、顺子、牌面配对、高张与空白牌。牌型使用现有 evaluator 验证，支持独立错题记录，不提供未经核验的下注频率。
 - **主动下注价格**：12 道零摊牌权益的河牌数学题，每轮 6 题；区分诈唬保本弃牌率与跟注权益门槛，比较弃牌率变化后的下注 EV，独立保存本地作答与错题。
 - **Explorer**：观察 Hero Hand、Flop、成牌、听牌命中概率、牌面纹理与简化价格实验。
-- **下注目的与相对牌力**：同一手顶对面对三个假设范围，每个固定案例共 4 个追问（3 个案例共 12 个追问），串联相对牌力、反应变化、信息缺口与结果回顾；仅在当前案例内作答，不新增持久化记录。
+- **下注目的与相对牌力**：同一手顶对面对三个假设范围，3 个固定案例分别为 6 / 3 / 3 个追问（共 12 个追问），串联相对牌力、反应变化、信息缺口与结果回顾；仅在当前案例内作答，不新增持久化记录。
 - **位置、SPR 与权益实现练习**：12 道题，每轮 1 个 SPR（Stack-to-Pot Ratio，筹码底池比）案例与 2 个行动路径案例，均附条件变化；按较小剩余筹码计算 SPR，按明示分支概率计算过牌路径 EV（Expected Value，期望值），支持独立错题复习。冻结教学模型不代表真实对手行为或最优策略。
 - **情境库（统一底座 · `scenario-library-v1`）**：已公开接入首页 `/?training=scenario-library`，与各独立练习共享五问维度标签与跨工具薄弱项续练汇总条；每个情境包含翻前范围节点（`L3_versioned_training_baseline`）与独立价格桥接节点（`L1_math_fact`）。
 - 新一轮价格、翻前、范围更新和决策练习优先选择上一轮未出现的题目；仅传递当前组件内的上一轮列表，不新增存储。数学练习保留同一公式是有意的；案例数量不等于独立概念数量。
@@ -161,7 +161,7 @@ uvicorn online.app:app --reload --port 8000 --ws-max-size 8192
 VITE_API_URL=http://localhost:8000
 ```
 
-`npm run build` 会验证 `VITE_API_URL`。生产构建必须提供公开 HTTPS 地址，且不可包含账号、查询参数或片段。
+`npm run build` 会验证 `VITE_API_URL`。线上构建必须提供公开 HTTPS 地址，本地构建允许 `http://localhost` / `http://127.0.0.1` / `http://[::1]`（均不可包含账号、查询参数或片段）；开发模式 `npm run dev` 已通过 Vite 内置代理把 `/api` 与 `/ws` 转发到 `http://127.0.0.1:8000`。
 
 健康检查：`http://localhost:8000/health`。
 
@@ -185,10 +185,14 @@ VITE_API_URL=http://localhost:8000
 | `npm run check:learning-review` | 校验能力错题隔离、旧记录迁移、复习排序、范围权重与存储容错 |
 | `npm run check:decision-labs` | 校验已知牌组合、诈唬 EV、双语选项、案例配对及独立错题记录 |
 | `npm run check:scenario-library` | 校验证据、adapter、节点、调度与安全 storage |
+| `npm run check:unified-training` | 校验统一训练目录、错题去重与跨工具总览 |
+| `npm run check:bet-sizing` | 校验底池比例下注尺度计算 |
+| `npm run check:gameplay-interaction` | 校验对局行动提交与状态恢复逻辑 |
+| `npm run check:typography` | 校验字体变量、WCAG 对比度与字重护栏 |
 | `npm run check:seo-geo` | 校验 canonical、JSON-LD、robots、sitemap 与机器知识文件 |
 | `npm run generate:seo` | 重新生成 `robots.txt` 与 `sitemap.xml` |
 
-`npm run check` 会自动运行 `scripts/check-*.mjs` 下的全部自检脚本（含新增的 `check-unified-training.mjs`）。
+`npm run check` 会自动运行 `scripts/check-*.mjs` 下的全部自检脚本。
 
 ## Python 测试
 

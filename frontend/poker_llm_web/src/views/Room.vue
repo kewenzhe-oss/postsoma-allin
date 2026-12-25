@@ -1,4 +1,5 @@
 <template>
+  <ElementThemeShell>
   <div class="room-shell" :class="{ 'sizing-open': sizingOpen }">
     <RoomTopBar
       :history-open="historyOpen"
@@ -23,7 +24,7 @@
       <button type="button" class="banner-dismiss" @click="onlineStore.clearError()">{{ isZh ? '关闭' : 'Dismiss' }}</button>
     </div>
 
-    <div class="main-viewport">
+    <main id="main-content" class="main-viewport" tabindex="-1">
       <!-- ── Core Table Area ── -->
       <div class="table-container" :inert="historyOpen ? '' : undefined">
         <TableStage :perceptualState="perceptualState" />
@@ -69,7 +70,7 @@
 
       <!-- ── Dev Tools (Hidden by default, Layer 5) ── -->
       <DebugPanel class="debug-overlay" v-if="isDev && showDebug" />
-    </div>
+    </main>
 
     <!-- ── State Overlays (Layer 10) ── -->
     <RoomStateOverlay
@@ -79,6 +80,7 @@
     />
 
   </div>
+  </ElementThemeShell>
 </template>
 
 <script setup>
@@ -87,6 +89,7 @@ import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { useOnlineStore, describeOnlineError } from '@/stores/online'
 import { useAIInteraction } from '@/composables/useAIInteraction'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import ElementThemeShell from '@/components/common/ElementThemeShell.vue'
 import { isZh } from '@/i18n/locale.js'
 
 import RoomTopBar from '@/components/room/RoomTopBar.vue'
@@ -261,6 +264,8 @@ async function confirmRoomExit() {
         confirmButtonText: isZh.value ? '离开房间' : 'Leave room',
         cancelButtonText: isZh.value ? '继续对局' : 'Keep playing',
         type: 'warning',
+        customClass: 'postsoma-alert-dialog',
+        showClose: false,
         distinguishCancelAndClose: true
       }
     )
@@ -275,7 +280,11 @@ async function requestLeaveRoom() {
 }
 
 async function handleRematch() {
-  const heroName = onlineStore.heroPlayer?.display_name || ''
+  const heroName = (
+    onlineStore.heroPlayer?.display_name ||
+    localStorage.getItem('poker_hvh_name') ||
+    'Player 1'
+  ).trim() || 'Player 1'
   const mode = onlineStore.roomMode || 'hvsh'
   const aiConfig = onlineStore.lastAiConfig ? { ...onlineStore.lastAiConfig } : null
 
@@ -287,14 +296,14 @@ async function handleRematch() {
       : 'API keys are not kept after a page refresh. Please re-enter your BYOK settings to start a new AI match.')
     allowNextRouteLeave = true
     cleanupRoomState()
-    router.push({ name: 'Home', query: { mode: 'hva' } })
+    await router.push({ name: 'Home', query: { mode: 'hva' } })
     return
   }
 
   isCreatingRematch.value = true
-  onlineStore.leaveRoom()
 
   try {
+    // Create the replacement room BEFORE discarding the current match review or BYOK config.
     const newRoomId = await onlineStore.createRoom(mode, heroName, aiConfig)
     await router.push({ name: 'Room', params: { id: newRoomId } })
     // The route-param watcher above reconnects to the new room session.
@@ -308,7 +317,6 @@ async function handleRematch() {
   } catch (e) {
     const reason = describeOnlineError(e?.code, e?.message, isZh.value)
     ElMessage.error((isZh.value ? '无法创建新房间：' : 'Could not create rematch room: ') + reason)
-    router.push({ name: 'Home' })
   } finally {
     isCreatingRematch.value = false
   }
@@ -347,7 +355,7 @@ function cleanupRoomState() {
   flex-wrap: wrap;
   gap: 0.75rem;
   padding: 0.55rem 1rem;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   line-height: 1.45;
   text-align: center;
   border-bottom: 1px solid var(--border-subtle);

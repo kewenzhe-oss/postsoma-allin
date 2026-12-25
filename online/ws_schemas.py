@@ -54,6 +54,10 @@ class JoinRoomResponse(BaseModel):
     player_id: str
     player_token: str
 
+class UpdateAIConfigRequest(BaseModel):
+    player_token: str = Field(..., min_length=1, max_length=256)
+    ai_config: BYOKProviderConfig
+
 # WebSocket Incoming Actions
 class WSPlayerAction(BaseModel):
     action: str = Field(..., min_length=1, max_length=32)

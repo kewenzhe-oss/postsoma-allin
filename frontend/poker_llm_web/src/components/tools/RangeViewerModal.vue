@@ -170,16 +170,18 @@
 
             <!-- Spot selector -->
             <div class="gto-spot-selector">
-              <button 
-                class="spot-tab" 
+              <button
+                type="button"
+                class="spot-tab"
                 :class="{ active: currentSpot === 'sb_open' }"
                 @click="currentSpot = 'sb_open'"
               >
                 <span class="spot-role sb">{{ t('sbButton') }}</span>
                 <span class="spot-action">{{ t('openRaiseRfi') }}</span>
               </button>
-              <button 
-                class="spot-tab" 
+              <button
+                type="button"
+                class="spot-tab"
                 :class="{ active: currentSpot === 'bb_def' }"
                 @click="currentSpot = 'bb_def'"
               >
@@ -488,7 +490,7 @@
                   </div>
                 </div>
 
-                <aside class="live-snapshot-card" :aria-label="t('liveSnapshotTitle')">
+                <aside v-if="hasLiveGameState" class="live-snapshot-card" :aria-label="t('liveSnapshotTitle')">
                   <div class="snapshot-heading">
                     <div>
                       <span class="snapshot-kicker">{{ t('snapshotContextLabel') }}</span>
@@ -571,11 +573,14 @@
                         <input
                           id="explorer-pot-before-bet"
                           v-model.number="manualPrice.potBeforeBet"
+                          name="pot-before-bet"
+                          autocomplete="off"
                           type="number"
                           min="0"
                           step="any"
                           inputmode="decimal"
                           placeholder="100"
+                          :aria-label="t('potBeforeBetInputLabel')"
                           class="premium-math-input"
                         />
                         <span class="input-helper">{{ t('potBeforeBetHelper') }}</span>
@@ -585,11 +590,14 @@
                         <input
                           id="explorer-villain-bet"
                           v-model.number="manualPrice.villainBet"
+                          name="villain-bet"
+                          autocomplete="off"
                           type="number"
                           min="0"
                           step="any"
                           inputmode="decimal"
                           placeholder="50"
+                          :aria-label="t('villainBetInputLabel')"
                           class="premium-math-input"
                         />
                         <span class="input-helper">{{ t('villainBetHelper') }}</span>
@@ -599,11 +607,14 @@
                         <input
                           id="explorer-your-call"
                           v-model.number="manualPrice.yourCall"
+                          name="your-call"
+                          autocomplete="off"
                           type="number"
                           min="0"
                           step="any"
                           inputmode="decimal"
                           placeholder="50"
+                          :aria-label="t('yourCallInputLabel')"
                           class="premium-math-input"
                         />
                         <span class="input-helper">{{ t('yourCallHelper') }}</span>
@@ -1143,18 +1154,18 @@ import { useRoute } from 'vue-router'
 import { useOnlineStore } from '@/stores/online'
 import { normalizeCard } from '@/utils/cardFormat'
 import { evaluateHoldemHand } from '@/utils/pokerEvaluator'
-import {
-  PREFLOP_TOTAL_COMBOS,
-  getWeightedRangeActionStats
-} from '@/utils/training/preflopRangeStats.js'
+import { getWeightedRangeActionStats } from '@/utils/training/preflopRangeStats.js'
 import {
   analyzeBoard,
   analyzeDraws,
-  getExplorerRankValue,
-  getStraightDrawOuts,
-  isFlopReviewStage,
-  isOpenEndedStraightDraw
+  isFlopReviewStage
 } from '@/utils/training/explorerMath.js'
+import { buildCoachExplanation } from '@/utils/training/explorerCoach.js'
+import {
+  generateBbDefWeights,
+  getBbDefAdvice,
+  getComboMetadata
+} from '@/training/ranges/hu-bb-defend-illustrative-v1.js'
 import {
   HU_BTN_RFI_RANGE_ID,
   HU_BTN_RFI_RANGE_VERSION,
@@ -1399,65 +1410,7 @@ const handleComboKeydown = (event, combo) => {
   nextTick(() => matrixCellRefs.get(nextCombo)?.focus())
 }
 
-const getComboTypeClass = (combo) => {
-  if (combo.length === 2) return 'pair'
-  return combo.endsWith('s') ? 'suited' : 'offsuit'
-}
-
-const ranks = { 'A':14, 'K':13, 'Q':12, 'J':11, 'T':10, '9':9, '8':8, '7':7, '6':6, '5':5, '4':4, '3':3, '2':2 }
-
-const getComboMetadata = (combo) => {
-  const r1 = combo[0]
-  const r2 = combo[1]
-  const type = getComboTypeClass(combo)
-  const val1 = ranks[r1]
-  const val2 = ranks[r2]
-  return { r1, r2, type, val1, val2 }
-}
-
-const generateBbDefWeights = (combo) => {
-  const meta = getComboMetadata(combo)
-  if (meta.type === 'pair') {
-    if (meta.val1 >= 11) return [100, 0, 0]
-    if (meta.val1 === 10) return [40, 60, 0]
-    return [0, 100, 0]
-  }
-  if (meta.type === 'suited') {
-    if (meta.val1 === 14 && meta.val2 >= 10) return [100, 0, 0]
-    if (meta.val1 === 14 && (meta.val2 === 5 || meta.val2 === 4)) return [80, 20, 0]
-    if (meta.val1 === 13 && meta.val2 >= 11) return [40, 60, 0]
-    if (meta.val1 === 12 && meta.val2 === 11) return [30, 70, 0]
-    if (meta.val1 === 11 && meta.val2 === 10) return [40, 60, 0]
-    if (meta.val1 === 10 && meta.val2 === 9) return [40, 60, 0]
-    if (meta.val1 === 9 && meta.val2 === 8) return [30, 70, 0]
-    if (meta.val1 === 8 && meta.val2 === 7) return [30, 70, 0]
-    if (meta.val1 === 14) return [0, 100, 0]
-    if (meta.val1 === 13 && meta.val2 >= 2) return [0, 100, 0]
-    if (meta.val1 === 12 && meta.val2 >= 2) return [0, 100, 0]
-    if (meta.val1 === 11 && meta.val2 >= 4) return [0, 100, 0]
-    if (meta.val1 === 10 && meta.val2 >= 6) return [0, 100, 0]
-    if (meta.val1 === 9 && meta.val2 >= 6) return [0, 100, 0]
-    if (meta.val1 === 8 && meta.val2 >= 6) return [0, 100, 0]
-    if (meta.val1 === 7 && meta.val2 >= 5) return [0, 100, 0]
-    if (meta.val1 === 6 && meta.val2 >= 5) return [0, 100, 0]
-    if (meta.val1 === 5 && meta.val2 >= 4) return [0, 100, 0]
-    return [0, 0, 100]
-  }
-  if (meta.type === 'offsuit') {
-    if (meta.val1 === 14 && meta.val2 === 13) return [100, 0, 0]
-    if (meta.val1 === 14 && meta.val2 === 12) return [80, 20, 0]
-    if (meta.val1 === 14 && meta.val2 === 11) return [40, 60, 0]
-    if (meta.val1 === 14 && meta.val2 >= 7) return [0, 100, 0]
-    if (meta.val1 === 13 && meta.val2 >= 9) return [0, 100, 0]
-    if (meta.val1 === 12 && meta.val2 >= 9) return [0, 100, 0]
-    if (meta.val1 === 11 && meta.val2 >= 9) return [0, 100, 0]
-    if (meta.val1 === 10 && meta.val2 >= 8) return [0, 100, 0]
-    if (meta.val1 === 9 && meta.val2 === 8) return [0, 100, 0]
-    if (meta.val1 === 8 && meta.val2 === 7) return [0, 80, 20]
-    return [0, 0, 100]
-  }
-  return [0, 0, 100]
-}
+const getComboTypeClass = (combo) => getComboMetadata(combo).type
 
 const getComboWeights = (combo) => {
   if (currentSpot.value === 'sb_open') {
@@ -1571,47 +1524,8 @@ const getComboAdvice = (combo) => {
     return explanation?.[lang] || t('referenceExplanationFallback')
   }
 
-  // BB defend keeps its existing local heuristic and detail guidance.
-  const weights = getComboWeights(combo)
-  const meta = getComboMetadata(combo)
-  if (weights[0] >= 80) {
-    if (meta.val1 >= 11 && meta.type === 'pair') {
-      return lang === 'en'
-        ? `JJ+ represents a dominant preflop premium. 3-bet high frequency for value and stack protection.`
-        : `JJ+ 代表翻前绝对统治力。高频 3-bet 以获取价值和保护筹码。`
-    }
-    if (meta.val1 === 14 && meta.val2 === 5) {
-      return lang === 'en'
-        ? `A5s is the ultimate 3-bet bluff card; it blocks AA/AK and possesses great wheel equity.`
-        : `A5s 是极佳的 3-bet 诈唬牌；阻断了 AA/AK 且具备良好的顺子/同花潜力。`
-    }
-    return lang === 'en'
-      ? `3-bet ${combo} to put maximum pressure on SB's wide opening range.`
-      : `3-bet ${combo} 对 SB 宽广的开池范围施加最大压力。`
-  }
-  if (weights[0] > 0 && weights[1] > 0) {
-    return lang === 'en'
-      ? `${combo} sits right on the threshold. Mix between 3-bet bluffs and defensive calling to stay unexploitable.`
-      : `${combo} 处于边缘地带。在 3-bet 诈唬和防守跟注之间进行混合，保持不可被剥削。`
-  }
-  if (weights[1] === 100) {
-    if (meta.type === 'pair') {
-      return lang === 'en'
-        ? `Pocket pair ${combo} has great set-mining value. Call and seek a set on the flop.`
-        : `口袋对 ${combo} 具有极高的中暗三价值。跟注并在翻牌圈寻找暗三机会。`
-    }
-    if (meta.type === 'suited') {
-      return lang === 'en'
-        ? `Suited ${combo} has strong flush and straight equity. Perfect candidate for calling to play postflop.`
-        : `同花 ${combo} 具有极强的同花与顺子权益。非常适合跟注进入翻牌后。`
-    }
-    return lang === 'en'
-      ? `Flat call with ${combo} to defend your big blind in-position against a wide SB open.`
-      : `用 ${combo} 平跟，利用位置优势防守大盲，对抗 SB 宽广的开池。`
-  }
-  return lang === 'en'
-    ? `${combo} is too weak to defend out-of-position against a raise. Safe fold.`
-    : `${combo} 太弱，无法在不利位置防守对抗加注。安全弃牌。`
+  // BB defend uses the extracted L5 illustrative heuristic module.
+  return getBbDefAdvice(combo, getComboWeights(combo), lang)
 }
 
 const formatActionStats = (values) => {
@@ -2067,25 +1981,6 @@ const boardAnalysis = computed(() => {
   return analyzeBoard(coachState.value.boardCards)
 })
 
-const coachBoardInsightText = computed(() => {
-  const analysis = boardAnalysis.value
-  const lang = currentLang.value
-  
-  if (analysis.texture === 'wet') {
-    return lang === 'en'
-      ? "Wet boards can support many straight and flush combinations. Ask which of those combinations each range can actually contain, which outs may be dirty, and how future cards could change the hand."
-      : "湿润牌面可能支持较多顺子与同花组合。继续思考：双方范围实际包含哪些组合、哪些 outs 可能不干净，以及后续牌会如何改变局面。"
-  } else if (analysis.texture === 'semiWet') {
-    return lang === 'en'
-      ? "Semi-wet boards leave some direct and backdoor changes available. Ask which turn cards shift range interaction before drawing a betting conclusion."
-      : "半湿润牌面保留了一些直接与后门变化。先观察哪些转牌会改变双方范围互动，再讨论具体下注线路。"
-  } else {
-    return lang === 'en'
-      ? "Dry boards expose fewer immediate draws, but that alone does not identify range advantage or a bet size. Ask who retains strong made hands and how prior action shapes each range."
-      : "干燥牌面暴露的直接听牌较少，但这本身不能确定范围优势或下注尺度。仍需结合前面行动，观察谁的范围保留了更多强成牌。"
-  }
-})
-
 const activeDraws = computed(() => {
   return analyzeDraws(coachState.value.heroCards, coachState.value.boardCards)
 })
@@ -2177,259 +2072,6 @@ const priceBadgeText = computed(() => {
   return `${manualRequiredEquity.value.toFixed(1)}% ${t('badgePriceThreshold')}`
 })
 
-const buildCoachExplanation = (heroCards, boardCards, boardAnalysis, language) => {
-  const isZh = language === 'zh'
-  
-  // Parse inputs
-  const parsedBoard = boardCards.map(c => normalizeCard(c)).filter(c => c?.valid)
-  const parsedHero = heroCards.map(c => normalizeCard(c)).filter(c => c?.valid)
-  
-  // Check if trips board
-  const rankCounts = {}
-  parsedBoard.forEach(c => { rankCounts[c.rank] = (rankCounts[c.rank] || 0) + 1 })
-  const maxRankCount = Math.max(...Object.values(rankCounts), 0)
-  const isTrips = maxRankCount === 3
-  
-  if (isTrips) {
-    const tripsRank = parsedBoard[0]?.rank || 'J'
-    let r1 = 'K'
-    let r2 = '8'
-    let hasPocketPair = false
-    
-    if (parsedHero.length >= 2) {
-      const sortedHero = [...parsedHero].sort((a, b) => getCardRankValue(b) - getCardRankValue(a))
-      r1 = sortedHero[0].rank
-      r2 = sortedHero[1].rank
-      hasPocketPair = r1 === r2
-    } else if (parsedHero.length === 1) {
-      r1 = parsedHero[0].rank
-      r2 = '?'
-    }
-    
-    if (isZh) {
-      return {
-        summaryTitle: "公共三条 · 踢脚竞争",
-        oneLineSummary: `公共牌已经有三张 ${tripsRank}，双方都共享三条；你的手牌主要变成踢脚比较。`,
-        whatWeSee: [
-          `公共牌已经形成三张 ${tripsRank}。`,
-          "没有直接同花听牌，也几乎没有顺子压力。"
-        ],
-        whyItMatters: [
-          "如果你没有口袋对子，最终牌力通常取决于谁的踢脚更高。",
-          "这是偏静态牌面，很多转牌不会大幅改变局势。"
-        ],
-        howToThink: hasPocketPair ? [
-          `你拿 ${r1}-${r2} 时，形成了葫芦 (${tripsRank}-${tripsRank}-${tripsRank}-${r1}-${r2})。`,
-          "观察对手范围中可能存在的更高口袋对子、四条，以及较弱踢脚组合。",
-          "下注尺度与前面行动会怎样改变这些组合的相对可能性？"
-        ] : [
-          `你拿 ${r1}-${r2} 时，常见摊牌形态是 ${tripsRank}-${tripsRank}-${tripsRank}-${r1}-${r2}。`,
-          `哪些更高踢脚、${r1 === 'A' ? '' : 'A 高、'}${r1 === 'Q' || r1 === 'A' ? '' : 'Q 高、'}口袋对子仍可能出现在对手范围中？`,
-          "下注尺度与前面行动会怎样改变这些组合的相对可能性？"
-        ],
-        warnings: hasPocketPair ? [] : ["注意：你没有口袋对子，你的三条极其依赖踢脚强度。"],
-        tags: ["公共三条", "静态牌面", "踢脚竞争"]
-      }
-    } else {
-      return {
-        summaryTitle: "Trip Board · Kicker Battle",
-        oneLineSummary: `Everyone shares three ${tripsRank}s; your private cards mostly act as kickers.`,
-        whatWeSee: [
-          `The board already contains three ${tripsRank}s.`,
-          "There are no direct flush or straight draws."
-        ],
-        whyItMatters: [
-          "If you do not hold a pocket pair, your final hand often depends on kicker strength.",
-          "This is a static board: many turn cards will not dramatically change the situation."
-        ],
-        howToThink: hasPocketPair ? [
-          `With ${r1}-${r2}, you hold a full house (${tripsRank}-${tripsRank}-${tripsRank}-${r1}-${r2}).`,
-          "Inspect which higher pocket pairs, quads, and weaker kicker combinations remain in Villain's range.",
-          "How do the bet size and prior action change the relative likelihood of those combinations?"
-        ] : [
-          `With ${r1}-${r2}, your common showdown shape is ${tripsRank}-${tripsRank}-${tripsRank}-${r1}-${r2}.`,
-          `Which ${r1 === 'A' ? '' : 'A-high, '}${r1 === 'Q' || r1 === 'A' ? '' : 'Q-high, '}higher-kicker and pocket-pair combinations remain in Villain's range?`,
-          "How do the bet size and prior action change the relative likelihood of those combinations?"
-        ],
-        warnings: hasPocketPair ? [] : ["Warning: You do not hold a pocket pair; your trips hand relies entirely on kicker strength."],
-        tags: ["Trip Board", "Static Board", "Kicker Battle"]
-      }
-    }
-  }
-  
-  // Non-trips boards
-  const texture = boardAnalysis.texture // 'wet' | 'semiWet' | 'dry'
-  
-  // Dynamic tags generation (requirement 4)
-  const tags = []
-  if (isZh) {
-    if (boardAnalysis.hasHighCard) tags.push("高牌面")
-    if (boardAnalysis.isPaired) tags.push("成对牌面")
-    if (boardAnalysis.isTwoTone) tags.push("两同花牌面")
-    if (boardAnalysis.isRainbow) tags.push("彩虹牌面")
-    if (boardAnalysis.isMonotone) tags.push("单色同花牌面")
-    if (boardAnalysis.isConnected) tags.push("连牌牌面")
-    
-    // Add default texture tag
-    if (texture === 'wet') tags.push("湿润牌面")
-    else if (texture === 'semiWet') tags.push("半湿润牌面")
-    else tags.push("干燥牌面")
-  } else {
-    if (boardAnalysis.hasHighCard) tags.push("High-card board")
-    if (boardAnalysis.isPaired) tags.push("Paired board")
-    if (boardAnalysis.isTwoTone) tags.push("Two-tone board")
-    if (boardAnalysis.isRainbow) tags.push("Rainbow board")
-    if (boardAnalysis.isMonotone) tags.push("Monotone board")
-    if (boardAnalysis.isConnected) tags.push("Connected board")
-    
-    // Add default texture tag
-    if (texture === 'wet') tags.push("Wet Board")
-    else if (texture === 'semiWet') tags.push("Semi-Wet Board")
-    else tags.push("Dry Board")
-  }
-  
-  if (texture === 'wet') {
-    if (isZh) {
-      return {
-        summaryTitle: "湿润牌面 · 听牌丰富",
-        oneLineSummary: "公共牌高度关联，同花与顺子听牌非常活跃。",
-        whatWeSee: [
-          "公共牌有同花色或点数相连的卡牌。",
-          "这种结构可以支持多种听牌与成牌组合。"
-        ],
-        whyItMatters: [
-          "牌力价值更动态，部分转牌与河牌可能显著改变相对强度。",
-          "双方范围实际包含哪些组合，仍取决于位置与前面行动。"
-        ],
-        howToThink: [
-          "当前成牌有多少摊牌价值，哪些后续牌会削弱它？",
-          "哪些补牌可能不干净，听牌命中概率与真实 equity 有何差异？",
-          "位置、范围与前面行动还缺少哪些信息？"
-        ],
-        warnings: [
-          "牌面结构本身不能确定下注尺度或行动。"
-        ],
-        tags
-      }
-    } else {
-      return {
-        summaryTitle: "Wet Board · Draw Heavy",
-        oneLineSummary: "The board is rich with coordination; straight and flush draws are highly active.",
-        whatWeSee: [
-          "Multiple cards of the same suit or connected ranks are present.",
-          "This structure can support several draw and made-hand combinations."
-        ],
-        whyItMatters: [
-          "Hand values are more dynamic because some turn and river cards can shift relative strength.",
-          "Which combinations actually exist still depends on position and prior action."
-        ],
-        howToThink: [
-          "How much showdown value does the current made hand have, and which cards weaken it?",
-          "Which outs may be dirty, and how does draw-hit probability differ from true equity?",
-          "What position, range, and prior-action information is still missing?"
-        ],
-        warnings: [
-          "Board texture alone cannot determine a bet size or action."
-        ],
-        tags
-      }
-    }
-  } else if (texture === 'semiWet') {
-    if (isZh) {
-      return {
-        summaryTitle: "半湿润牌面 · 后门潜力",
-        oneLineSummary: "存在部分活跃听牌，后门听牌可能性开放。",
-        whatWeSee: [
-          "花色或点数部分相连，且通常包含至少一张高牌或对子。",
-          "双方均存在后门同花或顺子的机会。"
-        ],
-        whyItMatters: [
-          "牌面结构可能随着转牌的发出而发生显著改变。",
-          "是否形成范围优势，仍取决于双方如何到达当前局面。"
-        ],
-        howToThink: [
-          "哪些转牌会把后门潜力变成直接听牌？",
-          "双方范围中哪些组合能自然到达当前牌面？",
-          "在讨论下注尺度前，还缺少哪些位置与行动信息？"
-        ],
-        warnings: [
-          "不要低估后续街可能成牌的后门潜力。"
-        ],
-        tags
-      }
-    } else {
-      return {
-        summaryTitle: "Semi-Wet Board · Backdoor Potential",
-        oneLineSummary: "Some draws are active, and backdoor possibilities are open.",
-        whatWeSee: [
-          "A mixture of disconnected suits or ranks, with at least one high card or pair.",
-          "Backdoor flush or straight opportunities exist for both sides."
-        ],
-        whyItMatters: [
-          "The board texture can shift significantly depending on the turn card.",
-          "Any range advantage still depends on how both players arrived at this spot."
-        ],
-        howToThink: [
-          "Which turn cards convert backdoor potential into direct draws?",
-          "Which combinations can naturally arrive here in each range?",
-          "What position and action information is missing before discussing a bet size?"
-        ],
-        warnings: [
-          "Do not underestimate backdoor possibilities on future streets."
-        ],
-        tags
-      }
-    }
-  } else {
-    // dry board
-    if (isZh) {
-      return {
-        summaryTitle: "干燥牌面 · 静态稳定",
-        oneLineSummary: "无直接同花或顺子听牌可能；手牌相对价值较稳定。",
-        whatWeSee: [
-          "公共牌点数散乱且花色各异（彩虹牌面）。",
-          "无成对牌面，也没有同花色的两张牌。"
-        ],
-        whyItMatters: [
-          "这是偏静态牌面：转牌和河牌很难改变谁领先的局面。",
-          "直接听牌较少，但这并不自动确定哪一方拥有范围优势。"
-        ],
-        howToThink: [
-          "双方范围中谁保留了更多强成牌与高牌组合？",
-          "哪些转牌仍可能改变相对牌力？",
-          "在讨论下注尺度前，位置与前面行动提供了什么信息？"
-        ],
-        warnings: [
-          "干燥牌面标签本身不能给出下注或弃牌结论。"
-        ],
-        tags
-      }
-    } else {
-      return {
-        summaryTitle: "Dry Board · Highly Static",
-        oneLineSummary: "No direct flush or straight draws are possible; hand values are stable.",
-        whatWeSee: [
-          "Cards are disconnected in both rank and suit (Rainbow).",
-          "No pair on board, and no two cards of the same suit."
-        ],
-        whyItMatters: [
-          "This is a static board: turn and river cards are unlikely to change who is ahead.",
-          "Fewer direct draws do not automatically identify which player has range advantage."
-        ],
-        howToThink: [
-          "Which range retains more strong made hands and high-card combinations?",
-          "Which turn cards could still change relative hand strength?",
-          "What do position and prior action tell you before discussing a bet size?"
-        ],
-        warnings: [
-          "A dry-board label alone cannot prescribe a bet or fold."
-        ],
-        tags
-      }
-    }
-  }
-}
-
 const coachExplanation = computed(() => {
   return buildCoachExplanation(
     coachState.value.heroCards,
@@ -2445,11 +2087,13 @@ const coachExplanation = computed(() => {
    Aesthetic Overlay & Dialog Layout
    ---------------------------------------------------- */
 .gto-modal-overlay {
+  overscroll-behavior: contain;
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(8px);
-  z-index: 2000;
+  background: var(--material-backdrop);
+  backdrop-filter: var(--blur-backdrop);
+  -webkit-backdrop-filter: var(--blur-backdrop);
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2462,12 +2106,13 @@ const coachExplanation = computed(() => {
   max-width: 860px;
   box-sizing: border-box;
   background:
-    radial-gradient(circle at 50% 0%, rgba(217, 173, 88, 0.08), transparent 30rem),
-    rgba(24, 18, 15, 0.94);
+    radial-gradient(circle at 50% 0%, rgba(217, 173, 88, 0.08), transparent 28rem),
+    var(--material-sheet);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xl);
+  border-radius: 22px;
   padding: 2.5rem;
   box-shadow:
+    var(--specular-top),
     var(--shadow-lg),
     0 0 40px rgba(217, 173, 88, 0.06);
   color: var(--text-primary);
@@ -2500,7 +2145,7 @@ const coachExplanation = computed(() => {
   justify-content: center;
   cursor: pointer;
   color: var(--text-tertiary);
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   border-radius: 50%;
   z-index: 2;
 }
@@ -2541,10 +2186,10 @@ const coachExplanation = computed(() => {
 }
 .gto-title-badge {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   color: var(--accent-primary);
-  font-weight: 800;
-  letter-spacing: 0.12em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   border: 1px solid rgba(217, 173, 88, 0.25);
   background: rgba(217, 173, 88, 0.06);
   padding: 0.25rem 0.6rem;
@@ -2567,12 +2212,12 @@ const coachExplanation = computed(() => {
   background: rgba(217, 173, 88, 0.06);
   border: 1px solid rgba(217, 173, 88, 0.2);
   color: var(--accent-primary-strong);
-  font-weight: 800;
-  font-size: 0.7rem;
+  font-weight: 700;
+  font-size: var(--text-xs);
   padding: 0.22rem 0.65rem;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition: all 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
 }
 .gto-guide-badge:hover,
@@ -2583,19 +2228,19 @@ const coachExplanation = computed(() => {
   box-shadow: 0 0 10px rgba(217, 173, 88, 0.2);
 }
 .badge-icon {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 .gto-modal-title {
   font-size: 1.65rem;
-  font-weight: 820;
+  font-weight: 700;
   margin: 0;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 .gto-modal-desc {
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   color: var(--text-tertiary);
   line-height: 1.5;
   margin: 0;
@@ -2605,11 +2250,12 @@ const coachExplanation = computed(() => {
 .guide-primary-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.55rem;
-  padding: 0.35rem;
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  gap: 0.35rem;
+  padding: 4px;
+  background: rgba(7, 5, 4, 0.6);
+  border: 1px solid var(--hairline-border);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -2627,7 +2273,7 @@ const coachExplanation = computed(() => {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   font: inherit;
-  font-weight: 760;
+  font-weight: 600;
   cursor: pointer;
   transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
@@ -2647,8 +2293,8 @@ const coachExplanation = computed(() => {
 .primary-tab-kicker {
   color: var(--accent-primary);
   font-family: var(--font-family-mono);
-  font-size: 0.66rem;
-  letter-spacing: 0.08em;
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-caps);
 }
 
 .guide-landing,
@@ -2673,9 +2319,9 @@ const coachExplanation = computed(() => {
 .guide-eyebrow {
   margin: 0 0 0.5rem;
   color: var(--accent-primary);
-  font-size: 0.7rem;
-  font-weight: 820;
-  letter-spacing: 0.12em;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -2692,7 +2338,7 @@ const coachExplanation = computed(() => {
 .section-intro > p:last-child {
   margin: 0.7rem 0 0;
   color: var(--text-secondary);
-  font-size: 0.92rem;
+  font-size: var(--text-base);
   line-height: 1.65;
 }
 
@@ -2740,14 +2386,14 @@ const coachExplanation = computed(() => {
 .decision-flow-step strong {
   min-height: 2.5em;
   color: var(--text-primary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.25;
 }
 
 .decision-flow-step div > span {
   margin-top: 0.5rem;
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -2766,8 +2412,8 @@ const coachExplanation = computed(() => {
   background: rgba(217, 173, 88, 0.07);
   color: var(--text-primary);
   font: inherit;
-  font-size: 0.84rem;
-  font-weight: 760;
+  font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
   transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
@@ -2798,7 +2444,7 @@ const coachExplanation = computed(() => {
   border-left: 3px solid var(--accent-primary);
   background: rgba(217, 173, 88, 0.055);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -2832,19 +2478,19 @@ const coachExplanation = computed(() => {
 .concept-card-heading h4 {
   margin: 0;
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: var(--text-base);
 }
 
 .concept-index {
   color: var(--accent-primary);
   font-family: var(--font-family-mono);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .concept-question {
   margin: 0.9rem 0 0;
   color: var(--text-primary);
-  font-weight: 720;
+  font-weight: 600;
   line-height: 1.45;
 }
 
@@ -2852,7 +2498,7 @@ const coachExplanation = computed(() => {
 .concept-reminder {
   margin: 0.65rem 0 0;
   color: var(--text-secondary);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -2878,7 +2524,7 @@ const coachExplanation = computed(() => {
 }
 
 .explorer-intro h3 {
-  font-size: 1.25rem;
+  font-size: var(--text-lg);
 }
 
 .explorer-boundary-note {
@@ -2888,33 +2534,39 @@ const coachExplanation = computed(() => {
   border-radius: var(--radius-md);
   background: rgba(217, 173, 88, 0.045);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
 .explorer-tabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.25rem;
+  padding: 4px;
+  background: rgba(7, 5, 4, 0.6);
+  border: 1px solid var(--hairline-border);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  max-width: 100%;
 }
 
 .explorer-tab {
-  min-height: 44px;
-  padding: 0.6rem 0.95rem;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
+  min-height: 40px;
+  padding: 0.45rem 0.9rem;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
   color: var(--text-tertiary);
   font: inherit;
-  font-size: 0.83rem;
-  font-weight: 760;
+  font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
 }
 
 .explorer-tab.active {
   color: var(--text-primary);
-  border-color: rgba(217, 173, 88, 0.4);
-  background: rgba(217, 173, 88, 0.1);
+  background: var(--bg-panel-raised);
+  box-shadow: var(--specular-top), var(--shadow-sm);
 }
 
 .explorer-tab:focus-visible,
@@ -2952,13 +2604,13 @@ const coachExplanation = computed(() => {
 .snapshot-heading h3 {
   margin: 0;
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: var(--text-base);
 }
 
 .spot-panel-heading p {
   margin: 0.35rem 0 0;
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -2979,8 +2631,8 @@ const coachExplanation = computed(() => {
   border-radius: var(--radius-pill);
   background: rgba(217, 173, 88, 0.08);
   color: var(--accent-primary-strong);
-  font-size: 0.64rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   letter-spacing: 0.04em;
 }
 
@@ -2995,7 +2647,7 @@ const coachExplanation = computed(() => {
   border-radius: var(--radius-md);
   background: rgba(217, 173, 88, 0.07);
   color: var(--text-secondary);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -3020,13 +2672,13 @@ const coachExplanation = computed(() => {
 
 .live-price-context__heading strong {
   color: var(--text-primary);
-  font: 760 0.76rem/1.4 var(--font-family-mono);
+  font: 600 0.76rem/1.4 var(--font-family-mono);
 }
 
 .live-price-context p {
   margin: 0.45rem 0 0;
   color: var(--text-tertiary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -3051,7 +2703,7 @@ const coachExplanation = computed(() => {
   border-left: 3px solid var(--accent-primary);
   background: rgba(217, 173, 88, 0.055);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
 }
 
 .spot-made-hand-readout strong {
@@ -3073,7 +2725,7 @@ const coachExplanation = computed(() => {
 
 .explorer-question-state p {
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -3081,7 +2733,7 @@ const coachExplanation = computed(() => {
 .empty-guidance-list {
   padding-left: 1.1rem;
   color: var(--text-tertiary);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -3097,9 +2749,9 @@ const coachExplanation = computed(() => {
   display: block;
   margin-bottom: 0.35rem;
   color: var(--accent-primary);
-  font-size: 0.66rem;
-  font-weight: 820;
-  letter-spacing: 0.09em;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -3125,18 +2777,18 @@ const coachExplanation = computed(() => {
 
 .snapshot-values dt {
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 
 .snapshot-values dd {
   color: var(--text-primary);
-  font: 760 0.78rem/1.2 var(--font-family-mono);
+  font: 600 0.78rem/1.2 var(--font-family-mono);
 }
 
 .snapshot-empty,
 .snapshot-boundary {
   color: var(--text-tertiary);
-  font-size: 0.73rem;
+  font-size: var(--text-xs);
   line-height: 1.55;
 }
 
@@ -3156,7 +2808,7 @@ const coachExplanation = computed(() => {
   border-radius: var(--radius-sm);
   background: rgba(217, 173, 88, 0.06);
   color: var(--text-secondary);
-  font-size: 0.73rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -3170,14 +2822,14 @@ const coachExplanation = computed(() => {
 
 .input-helper {
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
 .price-formula-note {
   margin: 0;
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
   text-align: center;
 }
@@ -3196,7 +2848,7 @@ const coachExplanation = computed(() => {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-md);
   color: var(--text-tertiary);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
   text-align: center;
 }
@@ -3209,13 +2861,13 @@ const coachExplanation = computed(() => {
 
 .price-truth-boundary strong {
   color: var(--text-primary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
 }
 
 .price-truth-boundary p {
   margin: 0.35rem 0 0;
   color: var(--text-secondary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   line-height: 1.55;
 }
 
@@ -3233,16 +2885,16 @@ const coachExplanation = computed(() => {
 
 .invitation-kicker {
   color: var(--accent-primary);
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
 .invitation-note {
   margin: 0;
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -3258,7 +2910,7 @@ const coachExplanation = computed(() => {
   gap: 0.45rem 1rem;
   margin-top: 0.75rem;
   color: var(--text-secondary);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 
@@ -3282,9 +2934,9 @@ const coachExplanation = computed(() => {
 }
 .guide-title {
   display: block;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--accent-primary);
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   margin-bottom: 0.6rem;
   letter-spacing: 0.02em;
 }
@@ -3295,7 +2947,7 @@ const coachExplanation = computed(() => {
 }
 .guide-column p {
   margin: 0 0 0.45rem 0;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 1.45;
 }
@@ -3330,12 +2982,12 @@ const coachExplanation = computed(() => {
   background: transparent;
   border: none;
   color: var(--text-tertiary);
-  font-size: 1.05rem;
-  font-weight: 800;
+  font-size: var(--text-base);
+  font-weight: 700;
   padding: 0.5rem 0.2rem 0.8rem;
   cursor: pointer;
   position: relative;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 .gto-tab-btn:hover {
   color: var(--text-primary);
@@ -3374,9 +3026,9 @@ const coachExplanation = computed(() => {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
-  font-weight: 750;
-  font-size: 0.94rem;
-  transition: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
+  font-weight: 600;
+  font-size: var(--text-base);
+  transition: transform 0.25s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.25s cubic-bezier(0.25, 0.8, 0.25, 1), background-color 0.25s cubic-bezier(0.25, 0.8, 0.25, 1), border-color 0.25s cubic-bezier(0.25, 0.8, 0.25, 1), color 0.25s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
   border: 1px solid transparent;
 }
 .spot-tab:hover {
@@ -3416,9 +3068,9 @@ const coachExplanation = computed(() => {
 .reference-source-kicker {
   display: block;
   color: var(--accent-primary);
-  font-size: 0.68rem;
-  font-weight: 820;
-  letter-spacing: 0.1em;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -3433,7 +3085,7 @@ const coachExplanation = computed(() => {
 .reference-source-ids strong {
   color: var(--text-primary);
   font-family: var(--font-family-mono);
-  font-size: 0.92rem;
+  font-size: var(--text-base);
   overflow-wrap: anywhere;
 }
 
@@ -3443,8 +3095,8 @@ const coachExplanation = computed(() => {
   border: 1px solid rgba(217, 173, 88, 0.28);
   border-radius: var(--radius-pill);
   color: var(--accent-primary-strong);
-  font-size: 0.68rem;
-  font-weight: 780;
+  font-size: var(--text-xs);
+  font-weight: 700;
 }
 
 .reference-boundary-badge {
@@ -3454,7 +3106,7 @@ const coachExplanation = computed(() => {
 .reference-scenario {
   margin: 0.85rem 0 0;
   color: var(--text-primary);
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -3465,14 +3117,14 @@ const coachExplanation = computed(() => {
   gap: 0.4rem 1rem;
   margin-top: 0.55rem;
   color: var(--text-secondary);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
 .reference-boundary-copy {
   margin: 0.65rem 0 0;
   color: var(--text-tertiary);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -3484,8 +3136,8 @@ const coachExplanation = computed(() => {
 }
 
 .spot-role {
-  font-size: 0.72rem;
-  font-weight: 900;
+  font-size: var(--text-xs);
+  font-weight: 700;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
   letter-spacing: 0.04em;
@@ -3590,7 +3242,7 @@ const coachExplanation = computed(() => {
 .legend-color.fold { background: #100b0a; }
 
 .legend-label {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 .legend-label strong {
@@ -3600,7 +3252,7 @@ const coachExplanation = computed(() => {
 }
 .legend-weighting {
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -3627,8 +3279,8 @@ const coachExplanation = computed(() => {
   gap: 0.6rem;
 }
 .details-combo {
-  font-size: 1.35rem;
-  font-weight: 850;
+  font-size: var(--text-xl);
+  font-weight: 700;
   font-family: var(--font-family-mono);
   letter-spacing: -0.01em;
 }
@@ -3637,7 +3289,7 @@ const coachExplanation = computed(() => {
 .details-combo.offsuit { color: var(--text-secondary); }
 
 .details-combo-desc {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-tertiary);
   text-transform: uppercase;
   font-weight: 700;
@@ -3649,8 +3301,8 @@ const coachExplanation = computed(() => {
   margin-bottom: 0.15rem;
 }
 .weight-pill {
-  font-size: 0.75rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   padding: 0.15rem 0.5rem;
   border-radius: 4px;
   font-family: var(--font-family-mono);
@@ -3661,19 +3313,19 @@ const coachExplanation = computed(() => {
 .weight-pill.fold { background: rgba(255, 255, 255, 0.04); color: var(--text-secondary); }
 
 .details-tip {
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   color: var(--text-primary);
   line-height: 1.45;
 }
 .tip-label {
-  font-weight: 800;
+  font-weight: 700;
   color: var(--accent-primary);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   margin-right: 0.25rem;
 }
 
 .details-empty-placeholder {
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   color: var(--text-tertiary);
   text-align: center;
   font-style: italic;
@@ -3708,17 +3360,17 @@ const coachExplanation = computed(() => {
   align-items: flex-start;
 }
 .math-card-icon {
-  font-size: 1.5rem;
+  font-size: var(--text-xl);
   line-height: 1.1;
 }
 .math-card-header-text h3 {
-  font-size: 1.15rem;
-  font-weight: 850;
+  font-size: var(--text-lg);
+  font-weight: 700;
   color: var(--text-primary);
   margin-bottom: 0.15rem;
 }
 .math-card-desc {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 1.4;
   margin: 0;
@@ -3740,9 +3392,9 @@ const coachExplanation = computed(() => {
 }
 .formula-line {
   font-family: var(--font-family-mono);
-  font-size: 0.92rem;
+  font-size: var(--text-base);
   text-align: center;
-  font-weight: 750;
+  font-weight: 600;
   margin-bottom: 0.75rem;
   color: var(--text-primary);
 }
@@ -3757,7 +3409,7 @@ const coachExplanation = computed(() => {
   padding-top: 0.65rem;
 }
 .formula-terms p {
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   margin: 0;
   display: flex;
@@ -3774,7 +3426,7 @@ const coachExplanation = computed(() => {
 .term-color-dot.risk { background: #ff6b6e; }
 .term-color-dot.reward { background: #52d992; }
 .term-sub {
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
   margin-left: 0.2rem;
 }
@@ -3788,14 +3440,14 @@ const coachExplanation = computed(() => {
 }
 .example-title {
   display: block;
-  font-size: 0.72rem;
-  font-weight: 900;
+  font-size: var(--text-xs);
+  font-weight: 700;
   color: var(--accent-primary-strong);
   letter-spacing: 0.04em;
   margin-bottom: 0.45rem;
 }
 .example-body {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 1.5;
 }
@@ -3803,7 +3455,7 @@ const coachExplanation = computed(() => {
   color: var(--text-primary);
 }
 .example-body .subtext {
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
 
@@ -3830,14 +3482,14 @@ const coachExplanation = computed(() => {
 }
 .rule-formula {
   font-family: var(--font-family-mono);
-  font-size: 0.78rem;
-  font-weight: 750;
+  font-size: var(--text-sm);
+  font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 0.2rem;
 }
 .rule-decision {
-  font-size: 0.82rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
 }
 
 /* Coach tip block */
@@ -3847,16 +3499,16 @@ const coachExplanation = computed(() => {
   border: 1px solid rgba(217, 173, 88, 0.12);
   border-radius: var(--radius-md);
   padding: 0.85rem 1rem;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--text-secondary);
 }
 .tip-title {
-  font-weight: 900;
+  font-weight: 700;
   color: var(--accent-primary);
   display: block;
   margin-bottom: 0.2rem;
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   letter-spacing: 0.04em;
 }
 .call-badge {
@@ -3865,8 +3517,8 @@ const coachExplanation = computed(() => {
   color: #52d992;
   padding: 0.02rem 0.35rem;
   border-radius: 4px;
-  font-weight: 800;
-  font-size: 0.74rem;
+  font-weight: 700;
+  font-size: var(--text-xs);
 }
 
 /* Card 2: Draw Odds Table (Right Column) */
@@ -3882,7 +3534,7 @@ const coachExplanation = computed(() => {
   display: grid;
   grid-template-columns: 1fr 65px 70px;
   padding: 0.65rem 0.8rem;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   border-bottom: 1px solid var(--border-subtle);
   align-items: center;
 }
@@ -3891,15 +3543,15 @@ const coachExplanation = computed(() => {
 }
 .table-row.header {
   background: rgba(255, 255, 255, 0.03);
-  font-weight: 800;
-  font-size: 0.7rem;
+  font-weight: 700;
+  font-size: var(--text-xs);
   text-transform: uppercase;
   color: var(--text-tertiary);
   letter-spacing: 0.04em;
 }
 .card-example {
   display: block;
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
   margin-top: 0.05rem;
 }
@@ -3933,17 +3585,17 @@ const coachExplanation = computed(() => {
   gap: 0.6rem;
 }
 .decide-icon {
-  font-size: 1.1rem;
+  font-size: var(--text-lg);
   line-height: 1.3;
 }
 .decide-text {
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
   color: var(--text-primary);
   line-height: 1.45;
 }
 .decide-zh {
   display: block;
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   margin-top: 0.15rem;
 }
@@ -3951,7 +3603,7 @@ const coachExplanation = computed(() => {
 .gto-modal-desc.motto {
   font-style: italic;
   color: var(--text-primary);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   border-left: 2px solid var(--border-strong);
   padding-left: 0.75rem;
   margin-top: 0.5rem;
@@ -3960,7 +3612,7 @@ const coachExplanation = computed(() => {
 }
 .gto-modal-desc.sub-motto {
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   padding-left: 0.75rem;
   margin-bottom: 0.5rem;
   line-height: 1.4;
@@ -3970,7 +3622,7 @@ const coachExplanation = computed(() => {
   grid-template-columns: 2fr 1.1fr 1.2fr 1.2fr 1.2fr;
 }
 .draws-table .table-row.header {
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
 }
 
 .rules-explanation-box {
@@ -3988,17 +3640,17 @@ const coachExplanation = computed(() => {
   gap: 0.2rem;
 }
 .rule-equation .label {
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-weight: 700;
 }
 .rule-equation .val-calc {
   font-family: var(--font-family-mono);
-  font-size: 1.15rem;
-  font-weight: 850;
+  font-size: var(--text-lg);
+  font-weight: 700;
 }
 .rule-note {
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
   margin: 0;
   line-height: 1.35;
@@ -4014,12 +3666,12 @@ const coachExplanation = computed(() => {
   gap: 0.75rem;
 }
 .concept-p {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--text-primary);
 }
 .concept-p-zh {
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--text-secondary);
   border-top: 1px dashed rgba(255, 255, 255, 0.06);
@@ -4035,7 +3687,7 @@ const coachExplanation = computed(() => {
 }
 .zh-link-text {
   display: block;
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
   margin-top: 0.25rem;
 }
@@ -4065,25 +3717,25 @@ const coachExplanation = computed(() => {
   animation: pulse-slow 2s infinite alternate;
 }
 .coming-soon-content h3 {
-  font-size: 1.25rem;
-  font-weight: 850;
+  font-size: var(--text-lg);
+  font-weight: 700;
   color: var(--text-primary);
   margin: 0;
 }
 .coming-soon-content h3.zh-title {
-  font-size: 1.1rem;
-  font-weight: 750;
+  font-size: var(--text-lg);
+  font-weight: 600;
   color: var(--text-secondary);
   margin-top: -0.2rem;
 }
 .coming-soon-content p {
-  font-size: 1rem;
+  font-size: var(--text-base);
   color: var(--accent-primary-strong);
   font-weight: 700;
   margin: 0;
 }
 .coming-soon-content .desc {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-tertiary);
   line-height: 1.5;
   margin-top: 0.5rem;
@@ -4115,7 +3767,7 @@ const coachExplanation = computed(() => {
 
 .fade-slide-fast-enter-active,
 .fade-slide-fast-leave-active {
-  transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition: transform 0.2s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.2s cubic-bezier(0.25, 0.8, 0.25, 1), background-color 0.2s cubic-bezier(0.25, 0.8, 0.25, 1), border-color 0.2s cubic-bezier(0.25, 0.8, 0.25, 1), color 0.2s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 .fade-slide-fast-enter-from {
   opacity: 0;
@@ -4185,7 +3837,7 @@ const coachExplanation = computed(() => {
   }
   .draws-table .table-row {
     grid-template-columns: 1.5fr 0.8fr 1fr 1fr 1fr;
-    font-size: 0.68rem;
+    font-size: var(--text-xs);
     padding: 0.5rem 0.3rem;
   }
   .draws-table .table-row.header {
@@ -4193,14 +3845,21 @@ const coachExplanation = computed(() => {
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   .gto-modal-overlay {
-    padding: 0.75rem;
+    align-items: flex-end;
+    padding: 0;
   }
   .gto-modal-content {
-    padding: 1rem;
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+    max-height: 92dvh;
+    padding: 1.25rem 1rem max(1.5rem, env(safe-area-inset-bottom));
     gap: 1.2rem;
   }
+}
+
+@media (max-width: 520px) {
   .gto-close-btn {
     top: 12px;
     right: 12px;
@@ -4213,7 +3872,7 @@ const coachExplanation = computed(() => {
     margin-top: 0.85rem;
   }
   .gto-modal-title {
-    font-size: 1.35rem;
+    font-size: var(--text-xl);
   }
   .gto-title-row {
     align-items: flex-start;
@@ -4239,7 +3898,7 @@ const coachExplanation = computed(() => {
     gap: 0.8rem;
   }
   .gto-tab-btn {
-    font-size: 0.9rem;
+    font-size: var(--text-sm);
     padding-bottom: 0.5rem;
   }
   .tab-decide-banner {
@@ -4278,7 +3937,7 @@ const coachExplanation = computed(() => {
   .gto-matrix-cell {
     width: 44px;
     height: 44px;
-    font-size: 0.65rem;
+    font-size: var(--text-xs);
     touch-action: manipulation;
   }
 }
@@ -4303,8 +3962,8 @@ const coachExplanation = computed(() => {
 }
 
 .group-label {
-  font-size: 0.8rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -4332,7 +3991,7 @@ const coachExplanation = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   overflow: hidden;
   padding: 0;
 }
@@ -4361,7 +4020,7 @@ const coachExplanation = computed(() => {
 
 .empty-slot-content {
   color: var(--text-tertiary);
-  font-size: 1.2rem;
+  font-size: var(--text-lg);
   font-weight: bold;
 }
 
@@ -4375,7 +4034,7 @@ const coachExplanation = computed(() => {
   border-radius: 50%;
   width: 16px;
   height: 16px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1;
   display: flex;
   align-items: center;
@@ -4395,12 +4054,12 @@ const coachExplanation = computed(() => {
   background: rgba(217, 173, 88, 0.08);
   border: 1px solid rgba(217, 173, 88, 0.25);
   color: var(--accent-primary-strong);
-  font-weight: 800;
-  font-size: 0.72rem;
+  font-weight: 700;
+  font-size: var(--text-xs);
   padding: 0.4rem 0.8rem;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .sync-live-btn:hover {
@@ -4412,6 +4071,7 @@ const coachExplanation = computed(() => {
 
 /* Card Picker Popup */
 .picker-modal-overlay {
+  overscroll-behavior: contain;
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.82);
@@ -4451,7 +4111,7 @@ const coachExplanation = computed(() => {
   background: transparent;
   border: none;
   color: var(--text-tertiary);
-  font-size: 1.5rem;
+  font-size: var(--text-xl);
   cursor: pointer;
   line-height: 1;
   transition: color 0.15s ease, background 0.15s ease;
@@ -4463,15 +4123,15 @@ const coachExplanation = computed(() => {
 }
 
 .picker-title {
-  font-size: 1.1rem;
-  font-weight: 850;
+  font-size: var(--text-lg);
+  font-weight: 700;
   color: var(--accent-primary);
   margin: 0;
   text-align: center;
 }
 
 .picker-subtitle {
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   margin: 0;
   text-align: center;
@@ -4500,12 +4160,12 @@ const coachExplanation = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.74rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
 }
 
 .picker-header-cell.suit-header {
-  font-size: 1rem;
+  font-size: var(--text-base);
 }
 
 .picker-header-cell.suit-header.red { color: #ff6b6e; }
@@ -4566,8 +4226,8 @@ const coachExplanation = computed(() => {
   min-height: 40px;
   padding: 0.5rem;
   border-radius: var(--radius-sm);
-  font-weight: 800;
-  font-size: 0.8rem;
+  font-weight: 700;
+  font-size: var(--text-sm);
   cursor: pointer;
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
@@ -4627,14 +4287,14 @@ const coachExplanation = computed(() => {
 }
 
 .empty-state-content h3 {
-  font-size: 1rem;
-  font-weight: 850;
+  font-size: var(--text-base);
+  font-weight: 700;
   color: var(--text-primary);
   margin: 0;
 }
 
 .empty-state-content .desc {
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 1.45;
   margin: 0;
@@ -4661,23 +4321,23 @@ const coachExplanation = computed(() => {
 }
 
 .math-input-field label {
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   color: var(--text-secondary);
   text-transform: uppercase;
 }
 
 .premium-math-input {
+  font-size: var(--text-base);
   background: rgba(0, 0, 0, 0.35);
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   padding: 0.45rem 0.75rem;
   color: var(--text-primary);
   font-family: var(--font-family-mono);
-  font-size: 0.9rem;
+  font-size: var(--text-base);
   font-weight: 700;
-  outline: none;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .premium-math-input:focus {
@@ -4697,7 +4357,7 @@ const coachExplanation = computed(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 .result-label {
@@ -4705,7 +4365,7 @@ const coachExplanation = computed(() => {
 }
 
 .result-value {
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .result-value.text-accent {
@@ -4739,13 +4399,13 @@ const coachExplanation = computed(() => {
 }
 
 .guidance-title {
-  font-size: 0.7rem;
-  font-weight: 900;
+  font-size: var(--text-xs);
+  font-weight: 700;
   letter-spacing: 0.06em;
 }
 
 .guidance-text {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   margin: 0;
   line-height: 1.4;
   color: var(--text-primary);
@@ -4768,8 +4428,8 @@ const coachExplanation = computed(() => {
 
 .reference-table-divider span {
   padding: 0 0.8rem;
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -4780,7 +4440,7 @@ const coachExplanation = computed(() => {
   padding: 1.25rem;
   border: 1px dashed var(--border-subtle);
   border-radius: var(--radius-md);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-tertiary);
 }
 
@@ -4789,7 +4449,7 @@ const coachExplanation = computed(() => {
 }
 
 .rule-approx {
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
   margin-left: 0.25rem;
 }
@@ -4821,8 +4481,8 @@ const coachExplanation = computed(() => {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  font-size: 0.95rem;
-  font-weight: 800;
+  font-size: var(--text-base);
+  font-weight: 700;
   border-bottom: 1px solid var(--border-subtle);
   padding-bottom: 0.8rem;
 }
@@ -4834,8 +4494,8 @@ const coachExplanation = computed(() => {
 .texture-value {
   padding: 0.15rem 0.5rem;
   border-radius: 4px;
-  font-size: 0.85rem;
-  font-weight: 900;
+  font-size: var(--text-sm);
+  font-weight: 700;
 }
 
 .texture-value.wet {
@@ -4861,7 +4521,7 @@ const coachExplanation = computed(() => {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   opacity: 0.35;
   transition: opacity 0.2s ease;
 }
@@ -4871,8 +4531,8 @@ const coachExplanation = computed(() => {
 }
 
 .check-icon {
-  font-weight: 900;
-  font-size: 0.74rem;
+  font-weight: 700;
+  font-size: var(--text-xs);
 }
 .detail-check-item.active .check-icon {
   color: #52d992;
@@ -4908,12 +4568,12 @@ const coachExplanation = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .tactical-content strong {
   color: var(--text-secondary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -4925,13 +4585,13 @@ const coachExplanation = computed(() => {
 
 .tab-badge-status {
   display: inline-block;
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
   background: rgba(217, 173, 88, 0.14);
   color: var(--accent-primary-strong);
   border: 1px solid rgba(217, 173, 88, 0.3);
   padding: 0.05rem 0.35rem;
   border-radius: 4px;
-  font-weight: 900;
+  font-weight: 700;
   margin-left: 0.4rem;
   vertical-align: middle;
   line-height: 1.2;
@@ -4944,8 +4604,8 @@ const coachExplanation = computed(() => {
   gap: 0.35rem;
 }
 .decide-banner-title {
-  font-size: 0.85rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   color: var(--accent-primary-strong);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -4959,7 +4619,7 @@ const coachExplanation = computed(() => {
   gap: 0.2rem;
 }
 .decide-questions-list li {
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 1.4;
 }
@@ -4970,13 +4630,13 @@ const coachExplanation = computed(() => {
   margin-bottom: 0.5rem;
 }
 .explanation-title {
-  font-size: 1.2rem;
-  font-weight: 850;
+  font-size: var(--text-lg);
+  font-weight: 700;
   color: var(--accent-primary-strong);
   margin: 0 0 0.4rem 0;
 }
 .explanation-summary {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   color: var(--text-primary);
   line-height: 1.45;
   margin: 0 0 0.8rem 0;
@@ -4987,8 +4647,8 @@ const coachExplanation = computed(() => {
   gap: 0.4rem;
 }
 .explanation-tag-pill {
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
   background: rgba(217, 173, 88, 0.08);
   border: 1px solid rgba(217, 173, 88, 0.25);
   color: var(--accent-primary-strong);
@@ -5008,8 +4668,8 @@ const coachExplanation = computed(() => {
   gap: 0.4rem;
 }
 .section-subtitle {
-  font-size: 0.72rem;
-  font-weight: 900;
+  font-size: var(--text-xs);
+  font-weight: 700;
   color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -5023,7 +4683,7 @@ const coachExplanation = computed(() => {
   gap: 0.35rem;
 }
 .explanation-list li {
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 1.45;
   padding-left: 0.8rem;
@@ -5078,8 +4738,8 @@ const coachExplanation = computed(() => {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
   padding-bottom: 0.5rem !important;
   margin-bottom: 1rem !important;
-  font-size: 0.7rem !important;
-  letter-spacing: 0.08em !important;
+  font-size: var(--text-xs) !important;
+  letter-spacing: var(--tracking-caps) !important;
   opacity: 0.6 !important;
   text-transform: uppercase !important;
 }
@@ -5097,14 +4757,14 @@ const coachExplanation = computed(() => {
 
 .active-draws-table .table-row:not(.header) span:nth-child(3),
 .active-draws-table .table-row:not(.header) span:nth-child(4) {
-  font-size: 1.1rem !important;
+  font-size: var(--text-lg) !important;
   font-weight: 600 !important;
   color: var(--text-primary) !important;
 }
 
 .active-draws-table .table-row:not(.header) span:nth-child(3) .rule-approx,
 .active-draws-table .table-row:not(.header) span:nth-child(4) .rule-approx {
-  font-size: 0.7rem !important;
+  font-size: var(--text-xs) !important;
   color: var(--text-tertiary) !important;
   display: block !important;
   margin-top: 0.15rem !important;
@@ -5120,7 +4780,7 @@ const coachExplanation = computed(() => {
 }
 
 .rules-explanation-box .val-calc {
-  font-size: 1.4rem !important;
+  font-size: var(--text-xl) !important;
 }
 
 .rules-explanation-box .rule-note {
@@ -5137,8 +4797,8 @@ const coachExplanation = computed(() => {
 }
 
 .draws-table .table-row.header {
-  font-size: 0.7rem !important;
-  letter-spacing: 0.08em !important;
+  font-size: var(--text-xs) !important;
+  letter-spacing: var(--tracking-caps) !important;
   opacity: 0.6 !important;
 }
 
@@ -5222,20 +4882,16 @@ const coachExplanation = computed(() => {
 }
 
 /* Optimization CSS overrides */
-:root {
-  --color-text-muted: var(--text-tertiary);
-}
-
 .linkage-status-bar {
   padding: 0.75rem 1.25rem;
   border-radius: var(--radius-md);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   font-weight: 700;
   margin-top: 1rem;
   margin-bottom: 0.25rem;
   line-height: 1.5;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-  transition: all 0.3s ease;
+  transition: transform 0.3s ease, opacity 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease;
 }
 
 .linkage-status-bar.profitable {
@@ -5265,7 +4921,7 @@ const coachExplanation = computed(() => {
 }
 
 .clean-outs-info {
-  font-size: 0.78rem !important;
+  font-size: var(--text-sm) !important;
   font-weight: normal !important;
   color: var(--color-text-muted, var(--text-tertiary)) !important;
   display: inline-flex !important;
@@ -5276,7 +4932,7 @@ const coachExplanation = computed(() => {
 
 .clean-outs-info .warning-icon {
   color: #ffb74d !important;
-  font-size: 0.74rem !important;
+  font-size: var(--text-xs) !important;
 }
 
 .active-draws-table .table-row:not(.header) .pct-val {
@@ -5290,14 +4946,14 @@ const coachExplanation = computed(() => {
 }
 
 .active-draws-table .table-row:not(.header) .pct-val .main-pct {
-  font-size: 1.2rem !important;
+  font-size: var(--text-lg) !important;
   font-weight: 600 !important;
   color: #ffffff !important;
   line-height: 1.2 !important;
 }
 
 .active-draws-table .table-row:not(.header) .pct-val .sub-pct {
-  font-size: 0.8rem !important;
+  font-size: var(--text-sm) !important;
   color: var(--color-text-muted, var(--text-tertiary)) !important;
   line-height: 1.2 !important;
   margin-top: 0.2rem !important;
@@ -5324,8 +4980,8 @@ const coachExplanation = computed(() => {
   align-items: center !important;
   column-gap: 0.25rem !important;
   font-family: var(--font-family-mono) !important;
-  font-size: 1.4rem !important;
-  font-weight: 850 !important;
+  font-size: var(--text-xl) !important;
+  font-weight: 700 !important;
 }
 
 .formula-flex-container.text-success {
@@ -5337,7 +4993,7 @@ const coachExplanation = computed(() => {
 }
 
 .formula-block .street-hint {
-  font-size: 0.72rem !important;
+  font-size: var(--text-xs) !important;
   color: var(--text-tertiary) !important;
   margin-left: 0.5rem !important;
   font-weight: normal !important;
@@ -5357,8 +5013,8 @@ const coachExplanation = computed(() => {
 }
 
 .educational-card .card-title {
-  font-size: 0.95rem !important;
-  font-weight: 850 !important;
+  font-size: var(--text-base) !important;
+  font-weight: 700 !important;
   color: var(--accent-primary-strong) !important;
   margin: 0 !important;
   display: flex !important;
@@ -5367,7 +5023,7 @@ const coachExplanation = computed(() => {
 }
 
 .educational-card .card-body {
-  font-size: 0.82rem !important;
+  font-size: var(--text-sm) !important;
   color: var(--text-secondary) !important;
   line-height: 1.45 !important;
   margin: 0 !important;
@@ -5412,7 +5068,7 @@ const coachExplanation = computed(() => {
 }
 
 .strong-made-list li {
-  font-size: 0.85rem !important;
+  font-size: var(--text-sm) !important;
   color: var(--text-secondary) !important;
   line-height: 1.55 !important;
   padding-left: 1.4rem !important;
@@ -5423,7 +5079,7 @@ const coachExplanation = computed(() => {
   content: "✅" !important;
   position: absolute !important;
   left: 0 !important;
-  font-size: 0.85rem !important;
+  font-size: var(--text-sm) !important;
 }
 
 /* Combo Click to Postflop Input Linkage Styles */
@@ -5434,7 +5090,7 @@ const coachExplanation = computed(() => {
 }
 
 .hand-input-helper-note {
-  font-size: 0.65rem;
+  font-size: var(--text-xs);
   color: var(--text-tertiary);
   opacity: 0.7;
 }
@@ -5449,7 +5105,7 @@ const coachExplanation = computed(() => {
   border: 1px solid transparent;
   padding: 0.15rem;
   border-radius: var(--radius-md);
-  transition: all 0.3s ease;
+  transition: transform 0.3s ease, opacity 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease;
 }
 
 .hero-card-slots.glow-pulse-highlight {
@@ -5460,7 +5116,7 @@ const coachExplanation = computed(() => {
 }
 
 .load-notice-text {
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   color: var(--accent-primary);
   background: rgba(217, 173, 88, 0.1);
   border: 1px solid rgba(217, 173, 88, 0.2);

@@ -25,28 +25,30 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'scenario-library',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['range', 'price']),
     primaryDimension: 'range',
     evidenceLevel: L3_versioned_training_baseline,
     icon: 'layers',
     en: Object.freeze({
-      question: 'Range + Price · Auditable short scenario loop',
-      title: 'Scenario Library',
-      detail: 'Run deterministic HU Button 100 BB scenarios with explicit evidence labels, node boundaries, and observation replay.',
-      cta: 'Open Scenario Library',
-      workspaceDetail: 'Versioned scenario packs built on the canonical range and math sources, tracking observations locally.'
+      question: 'Range & Price · Short scenarios',
+      title: 'Scenario Practice',
+      detail: 'Commit to a decision in HU 100 BB spots first, then check the basis and track observations.',
+      cta: 'Start scenario practice',
+      workspaceDetail: 'Short HU spots where you commit first and compare against explicit math or baseline references.'
     }),
     zh: Object.freeze({
-      question: '范围与价格 · 可审计的短情境统一训练',
-      title: '情境库（统一底座）',
-      detail: '在明确的证据等级与节点边界内，运行可复现的单挑 Button 100 BB 短情境与观察记录。',
-      cta: '打开情境库',
-      workspaceDetail: '基于统一范围与数学真值的版本化情境包，本地保存可回放的观察记录。'
+      question: '综合 · 范围与价格短情境',
+      title: '短情境综合练习',
+      detail: '在单挑 100 BB 真实场景中先做判断，再对照明确依据并记录观察。',
+      cta: '开始综合练习',
+      workspaceDetail: '先做判断再对照依据的短情境练习，本地保存观察记录。'
     })
   }),
   Object.freeze({
     id: 'reference',
     mode: 'modal',
+    role: 'reference',
     dimensions: Object.freeze(['range']),
     primaryDimension: 'range',
     evidenceLevel: L3_versioned_training_baseline,
@@ -67,6 +69,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'preflop',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['range', 'context']),
     primaryDimension: 'range',
     evidenceLevel: L3_versioned_training_baseline,
@@ -89,6 +92,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'pot-odds',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['price']),
     primaryDimension: 'price',
     evidenceLevel: L1_math_fact,
@@ -111,6 +115,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'explorer',
     mode: 'modal',
+    role: 'sandbox',
     dimensions: Object.freeze(['hand', 'risk']),
     primaryDimension: 'hand',
     evidenceLevel: L2_enumerated_probability,
@@ -131,6 +136,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'range-updating',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['range']),
     primaryDimension: 'range',
     evidenceLevel: L1_math_fact,
@@ -153,6 +159,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'combos',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['hand', 'range']),
     primaryDimension: 'hand',
     evidenceLevel: L2_enumerated_probability,
@@ -175,6 +182,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'bluff',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['price']),
     primaryDimension: 'price',
     evidenceLevel: L1_math_fact,
@@ -197,6 +205,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'board',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['hand', 'context']),
     primaryDimension: 'hand',
     evidenceLevel: L2_enumerated_probability,
@@ -219,6 +228,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'position',
     mode: 'workspace',
+    role: 'practice',
     dimensions: Object.freeze(['context', 'risk']),
     primaryDimension: 'risk',
     evidenceLevel: L1_math_fact,
@@ -241,6 +251,7 @@ export const UNIFIED_TRAINING_CATALOG = Object.freeze([
   Object.freeze({
     id: 'betting-purpose',
     mode: 'workspace',
+    role: 'guided',
     dimensions: Object.freeze(['range', 'risk']),
     primaryDimension: 'risk',
     evidenceLevel: L3_versioned_training_baseline,
@@ -276,16 +287,46 @@ const countUniqueMistakes = (record) => {
   return 0
 }
 
+const getLatestScenarioObservationsByNode = (observations) => {
+  // scenarioTrainingStorage keeps observations sorted newest-first; keep the
+  // latest answeredAt record per (scenarioId, nodeId) so resolved mistakes clear.
+  const latestByNode = new Map()
+  for (const obs of observations) {
+    if (!obs?.scenarioId || !obs?.nodeId) continue
+    const key = `${obs.scenarioId}::${obs.nodeId}`
+    const existing = latestByNode.get(key)
+    if (!existing) {
+      latestByNode.set(key, obs)
+      continue
+    }
+    const obsTime = Date.parse(obs.answeredAt || '')
+    const existingTime = Date.parse(existing.answeredAt || '')
+    if (Number.isFinite(obsTime) && (!Number.isFinite(existingTime) || obsTime > existingTime)) {
+      latestByNode.set(key, obs)
+    }
+  }
+  return latestByNode
+}
+
 /**
- * Aggregate mistake counts and recent activity across the existing per-tool
- * localStorage keys plus the Scenario Library observation log. Read-only:
- * never mutates or migrates legacy storage records.
+ * Aggregate unresolved mistake counts and recent activity across the existing
+ * per-tool localStorage keys plus the Scenario Library observation log.
+ * Read-only: never mutates or migrates legacy storage records.
  */
 export const getUnifiedTrainingOverview = () => {
   const scenarioRecord = loadScenarioTrainingRecord()
-  const scenarioReviewCount = scenarioRecord.observations.filter((obs) => (
-    REVIEW_EVAL_RESULTS.has(obs.evaluationResult)
-  )).length
+  const latestScenarioByNode = getLatestScenarioObservationsByNode(scenarioRecord.observations)
+  let scenarioRangeReviewCount = 0
+  let scenarioPriceReviewCount = 0
+  for (const obs of latestScenarioByNode.values()) {
+    if (!REVIEW_EVAL_RESULTS.has(obs.evaluationResult)) continue
+    if (String(obs.nodeId).endsWith(':price-bridge') || obs.evaluationResult === 'math_review') {
+      scenarioPriceReviewCount += 1
+    } else {
+      scenarioRangeReviewCount += 1
+    }
+  }
+  const scenarioReviewCount = scenarioRangeReviewCount + scenarioPriceReviewCount
 
   const toolMistakes = {
     'scenario-library': scenarioReviewCount,
@@ -302,7 +343,11 @@ export const getUnifiedTrainingOverview = () => {
     Object.keys(FIVE_QUESTION_DIMENSIONS).map((id) => [id, 0])
   )
 
+  dimensionCounts.range += scenarioRangeReviewCount
+  dimensionCounts.price += scenarioPriceReviewCount
+
   for (const tool of UNIFIED_TRAINING_CATALOG) {
+    if (tool.id === 'scenario-library') continue
     const count = toolMistakes[tool.id] || 0
     if (count > 0) {
       dimensionCounts[tool.primaryDimension] += count

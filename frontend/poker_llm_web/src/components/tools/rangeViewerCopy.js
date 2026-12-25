@@ -1,3 +1,5 @@
+import { PREFLOP_TOTAL_COMBOS } from '../../utils/training/preflopRangeStats.js'
+
 export const RANGE_VIEWER_COPY = {
   en: {
     badge: 'POSTSOMA · DECISION GUIDE',
@@ -629,7 +631,7 @@ export const RANGE_VIEWER_COPY = {
     'handbook.draws.outsWinsTitle': '补牌 ≠ 一定赢牌',
     'handbook.draws.outsWinsBody': '补牌只是让你的牌变强的牌，不代表一定获胜。\n如果某张补牌同时可能完成对手更强的牌，它就是“脏补牌”。\n例如低同花可能输给更高同花；成对牌面上，完成同花也可能输给葫芦。',
     'handbook.draws.madeHandVsDrawTitle': '成牌 vs 听牌',
-    'handbook.draws.madeHandVsDrawBody': '成牌：现在已经有摊牌价值，例如一对、两对、三条。\n听牌：现在可能还落后，但有机会在转牌或河牌变强。\n成牌更关注保护和价值下注；听牌更关注补牌、底池赔率 and 隐含赔率。',
+    'handbook.draws.madeHandVsDrawBody': '成牌：现在已经有摊牌价值，例如一对、两对、三条。\n听牌：现在可能还落后，但有机会在转牌或河牌变强。\n成牌更关注保护和价值下注；听牌更关注补牌、底池赔率与隐含赔率。',
     'handbook.draws.linkageNeedsInput': '价格与听牌命中概率保持为两个独立的概念工具。',
     'handbook.draws.flopOnlyHint': '(翻牌圈再用)',
     'handbook.draws.turnOnlyHint': '(转牌圈再用)',

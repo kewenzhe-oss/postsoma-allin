@@ -22,6 +22,15 @@
       ]
     },
     {
+      "source": "/fonts/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
       "source": "/room/:path*",
       "headers": [
         {
@@ -59,7 +68,7 @@
       "destination": "/about/index.html"
     },
     {
-      "source": "/((?!assets/|favicon|app_icon|og-image|apple-touch-icon|icon-|manifest|site\\.webmanifest).*)",
+      "source": "/((?!assets/|fonts/|favicon|app_icon|og-image|apple-touch-icon|icon-|manifest|site\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ]

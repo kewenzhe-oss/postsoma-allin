@@ -1,9 +1,11 @@
 import asyncio
 import ipaddress
+import json
 import os
 import socket
 from urllib.parse import quote, urlsplit, urlunsplit
 
+import httpcore
 import httpx
 
 
@@ -124,6 +126,9 @@ def resolve_provider_endpoint(provider_name: str, model: str, base_url: str | No
     raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'Use an approved hostname for the provider endpoint.')
 
 
+_FAKE_IP_PROXY_NETWORK = ipaddress.ip_network('198.18.0.0/15')
+
+
 def is_public_ip(address: str) -> bool:
     try:
         ip = ipaddress.ip_address(address)
@@ -134,6 +139,26 @@ def is_public_ip(address: str) -> bool:
     return ip.is_global and not getattr(ip, 'is_site_local', False)
 
 
+def _is_allowed_resolved_ip(address: str) -> bool:
+    if is_public_ip(address):
+        return True
+    if os.getenv('BYOK_ALLOW_FAKE_IP_PROXY', '0') == '1':
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            return False
+        return ip.version == 4 and ip in _FAKE_IP_PROXY_NETWORK
+    return False
+
+
+def _official_provider_hosts() -> frozenset[str]:
+    return frozenset(
+        urlsplit(info['base_url']).hostname
+        for info in PROVIDER_ALLOWLIST.values()
+        if info.get('base_url') and urlsplit(info['base_url']).hostname
+    )
+
+
 async def validate_host_ip_safety(endpoint: str) -> None:
     """Reject endpoints whose host resolves to a non-public address (DNS rebinding guard).
 
@@ -142,20 +167,74 @@ async def validate_host_ip_safety(endpoint: str) -> None:
     host = urlsplit(endpoint).hostname
     if not host:
         raise ProviderConfigError('INVALID_ENDPOINT', 'Invalid provider endpoint.')
-    official_hosts = {
-        urlsplit(info['base_url']).hostname
-        for info in PROVIDER_ALLOWLIST.values() if info.get('base_url')
-    }
-    if host in official_hosts:
+    if host in _official_provider_hosts():
         return
     loop = asyncio.get_running_loop()
     try:
         infos = await loop.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError:
         raise ProviderConfigError('NETWORK_ERROR', 'Could not resolve provider host.') from None
+    if not infos:
+        raise ProviderConfigError('NETWORK_ERROR', 'Could not resolve provider host.')
     for info in infos:
-        if not is_public_ip(info[4][0]):
+        if not _is_allowed_resolved_ip(info[4][0]):
             raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'Endpoint resolves to a non-public address.')
+
+
+class SafePublicNetworkBackend(httpcore.AsyncNetworkBackend):
+    """Pin resolved public IPs at connect time to prevent DNS-rebinding TOCTOU.
+
+    httpcore passes the original hostname separately to start_tls(server_hostname=...),
+    so TLS SNI and certificate hostname verification remain intact.
+    """
+
+    def __init__(self, inner: httpcore.AsyncNetworkBackend | None = None):
+        self._inner = inner or httpcore.AnyIOBackend()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options=None,
+    ):
+        normalized = (host or '').strip().lower()
+        if normalized in _official_provider_hosts():
+            return await self._inner.connect_tcp(
+                host, port, timeout=timeout, local_address=local_address, socket_options=socket_options
+            )
+        loop = asyncio.get_running_loop()
+        try:
+            infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            raise ProviderConfigError('NETWORK_ERROR', 'Could not resolve provider host.') from None
+        if not infos:
+            raise ProviderConfigError('NETWORK_ERROR', 'Could not resolve provider host.')
+        verified_ips: list[str] = []
+        for info in infos:
+            addr = info[4][0]
+            if not _is_allowed_resolved_ip(addr):
+                raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'Endpoint resolves to a non-public address.')
+            if addr not in verified_ips:
+                verified_ips.append(addr)
+        last_error: Exception | None = None
+        for ip in verified_ips:
+            try:
+                return await self._inner.connect_tcp(
+                    ip, port, timeout=timeout, local_address=local_address, socket_options=socket_options
+                )
+            except OSError as exc:
+                last_error = exc
+        if last_error is not None:
+            raise last_error
+        raise ProviderConfigError('NETWORK_ERROR', 'Could not resolve provider host.')
+
+    async def connect_unix_socket(self, path: str, timeout: float | None = None, socket_options=None):
+        raise ProviderConfigError('ENDPOINT_NOT_ALLOWED', 'Unix sockets are not allowed for provider requests.')
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
 
 
 def _positive_int_env(name: str, default: int) -> int:
@@ -166,15 +245,25 @@ def _positive_int_env(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
-_outbound_semaphore: asyncio.Semaphore | None = None
+_outbound_semaphores: dict[str, asyncio.Semaphore] = {}
 _shared_client: httpx.AsyncClient | None = None
 
 
-def outbound_semaphore() -> asyncio.Semaphore:
-    global _outbound_semaphore
-    if _outbound_semaphore is None:
-        _outbound_semaphore = asyncio.Semaphore(_positive_int_env('MAX_CONCURRENT_AI_REQUESTS', 20))
-    return _outbound_semaphore
+def _lane_limit(lane: str) -> int:
+    total = _positive_int_env('MAX_CONCURRENT_AI_REQUESTS', 20)
+    live = max(1, int(total * 0.7))
+    review = max(1, int(total * 0.2))
+    test = max(2, total - live - review)
+    return {'live': live, 'review': review, 'test': test}.get(lane, live)
+
+
+def outbound_semaphore(lane: str = 'live') -> asyncio.Semaphore:
+    key = lane if lane in ('live', 'review', 'test') else 'live'
+    sem = _outbound_semaphores.get(key)
+    if sem is None:
+        sem = asyncio.Semaphore(_lane_limit(key))
+        _outbound_semaphores[key] = sem
+    return sem
 
 
 class _SharedClientHandle:
@@ -200,21 +289,70 @@ class _TimeoutClient:
         kwargs.setdefault('timeout', self._timeout)
         return await self._client.post(url, **kwargs)
 
+    def stream(self, method, url, **kwargs):
+        kwargs.setdefault('timeout', self._timeout)
+        return self._client.stream(method, url, **kwargs)
+
+
+def _build_safe_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
+    transport = httpx.AsyncHTTPTransport(limits=limits)
+    pool = getattr(transport, '_pool', None)
+    if pool is not None and hasattr(pool, '_network_backend'):
+        pool._network_backend = SafePublicNetworkBackend(pool._network_backend)
+    return transport
+
+
+async def post_json_bounded(
+    client,
+    url: str,
+    *,
+    headers: dict[str, str],
+    json_payload: dict,
+    max_bytes: int = 262_144,
+) -> tuple[int, dict]:
+    """POST JSON and decode the response body while enforcing a hard decoded byte cap."""
+    stream_fn = getattr(client, 'stream', None)
+    if callable(stream_fn):
+        async with stream_fn('POST', url, headers=headers, json=json_payload) as response:
+            status_code = response.status_code
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ProviderConfigError('RESPONSE_TOO_LARGE', 'Provider response exceeded size limit.')
+                chunks.append(chunk)
+            raw = b''.join(chunks)
+            if status_code >= 400:
+                return status_code, {}
+            return status_code, json.loads(raw)
+
+    response = await client.post(url, headers=headers, json=json_payload)
+    content = getattr(response, 'content', None)
+    if isinstance(content, (bytes, bytearray)) and len(content) > max_bytes:
+        raise ProviderConfigError('RESPONSE_TOO_LARGE', 'Provider response exceeded size limit.')
+    status_code = getattr(response, 'status_code', 200)
+    if status_code >= 400:
+        return status_code, {}
+    return status_code, response.json()
+
 
 def init_provider_client() -> None:
     global _shared_client
     if _shared_client is None:
+        limits = httpx.Limits(max_connections=100, max_keepalive_connections=20)
         _shared_client = httpx.AsyncClient(
             follow_redirects=False,
             trust_env=False,
-            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+            limits=limits,
+            transport=_build_safe_transport(limits),
         )
 
 
 async def close_provider_client() -> None:
-    global _shared_client, _outbound_semaphore
+    global _shared_client
     client, _shared_client = _shared_client, None
-    _outbound_semaphore = None
+    _outbound_semaphores.clear()
     if client is not None:
         await client.aclose()
 
@@ -222,7 +360,14 @@ async def close_provider_client() -> None:
 def provider_client(timeout: httpx.Timeout):
     if _shared_client is not None:
         return _SharedClientHandle(_shared_client, timeout)
-    return httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=False)
+    limits = httpx.Limits(max_connections=10, max_keepalive_connections=5)
+    return httpx.AsyncClient(
+        timeout=timeout,
+        follow_redirects=False,
+        trust_env=False,
+        limits=limits,
+        transport=_build_safe_transport(limits),
+    )
 
 
 def provider_headers(protocol: str, api_key: str) -> dict[str, str]:

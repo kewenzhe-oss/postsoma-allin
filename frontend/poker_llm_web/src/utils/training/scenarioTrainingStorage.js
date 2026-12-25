@@ -1,4 +1,5 @@
 import { USER_OBSERVATION_RECORD_TYPE } from '../../training/scenarios/evidence-levels.js'
+import { emitTrainingStorageUpdate } from './trainingEvents.js'
 
 export const SCENARIO_TRAINING_STORAGE_KEY = 'postsoma_scenario_library_v1'
 export const SCENARIO_TRAINING_SCHEMA_VERSION = 1
@@ -86,6 +87,7 @@ export const saveScenarioTrainingRecord = (record) => {
 
   try {
     storage.setItem(SCENARIO_TRAINING_STORAGE_KEY, JSON.stringify(safeRecord))
+    emitTrainingStorageUpdate()
     return true
   } catch {
     return false

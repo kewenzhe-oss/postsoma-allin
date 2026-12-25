@@ -19,12 +19,12 @@
   }
   ```
 - 好友房使用 `hvsh`，AI 房使用 `human_vs_ai`。建立 AI 房時提供 `ai_config`，包含 `provider_name`（`openai` | `deepseek` | `openrouter` | `qwen` | `gemini` | `custom`）、`model`（最長 128 字元）、`api_key`（最長 512 字元）及選填的 `base_url`（HTTPS，最長 512 字元）。`display_name` 長度 1–40 字元，控制字元與 `<`/`>` 會被移除。
-- 驗證錯誤回傳 HTTP `422`：`RequestValidationError` 會過濾輸入值，統一回傳 `{"detail": [{"loc": [...], "type": "...", "msg": "Invalid or missing request field."}]}`；路由層錯誤回傳 `{"detail": "<string>"}`。達房間上限（`MAX_ROOMS`）回傳 `503`；觸發每 IP 限流回傳 `429`。
+- 驗證錯誤回傳 HTTP `422`：`RequestValidationError` 會過濾輸入值，統一回傳 `{"detail": [{"loc": [...], "type": "...", "msg": "Invalid or missing request field."}]}`；路由層 `ProviderConfigError` 會回傳結構化 `{"detail": {"error_code": "...", "message": "..."}}`，其他錯誤回傳 `{"detail": "<string>"}`。達房間上限（`MAX_ROOMS`）回傳 `503`；達單 IP 房間上限（`MAX_ROOMS_PER_IP`）或觸發限流回傳 `429`。
 - **Response** (200 OK):
   ```json
   {
-    "room_id": "8-char-uuid",
-    "player_id": "8-char-uuid",
+    "room_id": "12-char-urlsafe-id",
+    "player_id": "8-char-hex-id",
     "player_token": "secret-token-for-ws"
   }
   ```
@@ -53,7 +53,13 @@
 
 `POST /api/ai/test-connection` 接收與 `ai_config` 相同的欄位，即使驗證或連線失敗亦回傳 HTTP `200`（`ok: false`），包含 `ok`、`model`、`message` 與 `error_code`。
 
-常見 `error_code`：`UNSUPPORTED_PROVIDER`、`MISSING_BASE_URL`、`HTTPS_REQUIRED`、`INVALID_ENDPOINT`、`ENDPOINT_NOT_ALLOWED`、`CONFIG_ERROR`、`TIMEOUT`、`NETWORK_ERROR`、`INVALID_RESPONSE`、`HTTP_<status>`。HTTP `200` 也必須包含可讀的 assistant 回覆，錯誤包絡不會被當成成功。內建 HTTPS 端點與 `api.gptsapi.net`、`api.mistral.ai` 預設核准。其他自訂主機須列入 `BYOK_ALLOWED_HOSTS`、在建立房間前完成 DNS/IP 安全檢查，且解析為公開全域 IP。
+常見 `error_code`：`UNSUPPORTED_PROVIDER`、`MISSING_BASE_URL`、`HTTPS_REQUIRED`、`INVALID_ENDPOINT`、`ENDPOINT_NOT_ALLOWED`、`CONFIG_ERROR`、`TIMEOUT`、`NETWORK_ERROR`、`INVALID_RESPONSE`、`RESPONSE_TOO_LARGE`、`HTTP_<status>`。HTTP `200` 也必須包含可讀的 assistant 回覆，錯誤包絡不會被當成成功。內建 HTTPS 端點與 `api.gptsapi.net`、`api.mistral.ai` 預設核准。其他自訂主機須列入 `BYOK_ALLOWED_HOSTS`、在連線層綁定已驗證的公開全域 IP（防止 DNS rebinding），且回應體受解碼字節上限保護。
+
+### 1.4 更新局內 AI 設定（可選恢復）
+
+- **URL**: `PATCH /api/rooms/{room_id}/ai-config`
+- **Request Body**: `{"player_token": "...", "ai_config": { ...BYOKProviderConfig }}`
+- 僅限進行中的 `human_vs_ai` 房間與有效人類席位 token（無效回傳 `403`）。會重新執行端點與公開 IP 驗證、更新記憶體內的 `ai_config` 並嘗試恢復暫停中的 AI 回合，同時遵守短暫金鑰保留上限。
 
 ---
 

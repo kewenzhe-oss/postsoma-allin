@@ -2,158 +2,148 @@
   <article class="library-panel" aria-labelledby="scenario-library-title">
     <header v-if="view !== 'session'" class="library-header">
       <div>
-        <span class="section-kicker">Scenario Library · 情境库</span>
-        <h2 id="scenario-library-title" ref="viewHeading" tabindex="-1">
+        <span class="section-kicker">{{ isZh ? '综合练习' : 'Short Practice' }}</span>
+        <h3 id="scenario-library-title" ref="viewHeading" tabindex="-1">
           {{ viewTitle }}
-        </h2>
+        </h3>
         <p>
-          Short, auditable learning chains with visible source and limitation boundaries.
-          展示来源、限制与调度状态的短情境练习。
+          {{ isZh
+            ? '先做判断，再对照来源明确的数学事实或参考基准。'
+            : 'Commit to an answer first, then compare against a clearly labeled math fact or training baseline.' }}
         </p>
       </div>
-      <div class="header-badges" aria-label="Library status">
-        <span>1 admitted pack</span>
+      <div class="header-badges" :aria-label="isZh ? '训练包状态' : 'Library status'">
+        <span>{{ isZh ? '1 个短情境包' : '1 scenario pack' }}</span>
         <span>{{ pack.version }}</span>
       </div>
     </header>
 
-    <section v-if="view === 'overview'" class="overview" aria-label="Scenario pack overview">
+    <section v-if="view === 'overview'" class="overview" :aria-label="isZh ? '情境包概览' : 'Scenario pack overview'">
       <div class="pack-card">
         <div class="pack-heading">
           <div>
-            <span class="pack-number">Scenario 01 · 受限训练包</span>
-            <h3>HU Button First-In</h3>
+            <span class="pack-number">{{ isZh ? '情境 01 · 短情境练习' : 'Scenario 01 · Short scenario' }}</span>
+            <h3>{{ isZh ? '单挑 Button 首入池' : 'HU Button First-In' }}</h3>
           </div>
-          <span class="admission-badge">Admitted · 已准入</span>
+          <span class="admission-badge">{{ isZh ? '可用' : 'Ready' }}</span>
         </div>
 
-        <div class="condition-grid" aria-label="Pack conditions">
-          <div><span>Format</span><strong>Heads-up</strong></div>
-          <div><span>Position</span><strong>SB / Button</strong></div>
-          <div><span>Stack</span><strong>100 BB</strong></div>
-          <div><span>Prior action</span><strong>Unopened</strong></div>
-          <div><span>Open size</span><strong>2.5 BB</strong></div>
-          <div><span>Rake</span><strong>Unknown · 未知</strong></div>
+        <div class="condition-grid" :aria-label="isZh ? '场景条件' : 'Pack conditions'">
+          <div><span>{{ isZh ? '赛制' : 'Format' }}</span><strong>{{ isZh ? '单挑' : 'Heads-up' }}</strong></div>
+          <div><span>{{ isZh ? '位置' : 'Position' }}</span><strong>SB / Button</strong></div>
+          <div><span>{{ isZh ? '筹码' : 'Stack' }}</span><strong>100 BB</strong></div>
+          <div><span>{{ isZh ? '前序行动' : 'Prior action' }}</span><strong>{{ isZh ? '无人入池' : 'Unopened' }}</strong></div>
+          <div><span>{{ isZh ? '开池尺度' : 'Open size' }}</span><strong>2.5 BB</strong></div>
+          <div><span>{{ isZh ? '抽水假设' : 'Rake' }}</span><strong>{{ isZh ? '未知' : 'Unknown' }}</strong></div>
         </div>
 
         <div class="evidence-row">
-          <span class="evidence-badge">L3 · Versioned training baseline</span>
-          <strong>Internal heuristic snapshot</strong>
-          <span>Not solver-calibrated</span>
+          <span class="evidence-badge">{{ isZh ? 'L3 · 版本化参考基准' : 'L3 · Versioned training baseline' }}</span>
+          <strong>{{ isZh ? '内部启发式快照' : 'Internal heuristic snapshot' }}</strong>
+          <span>{{ isZh ? '未经 Solver 校准' : 'Not solver-calibrated' }}</span>
         </div>
 
         <aside class="scope-warning">
-          <strong>One defined preflop spot · 单一明确翻前场景</strong>
+          <strong>{{ isZh ? '单一明确翻前场景' : 'One defined preflop spot' }}</strong>
           <p>
-            {{ pack.scenarios.length }} hand classes in one defined preflop spot.
-            {{ pack.scenarios.length }} 个起手牌类别，属于同一个明确的翻前场景。
+            {{ isZh
+              ? `包含 ${pack.scenarios.length} 个起手牌类别，仅适用于上述单挑翻前场景。`
+              : `${pack.scenarios.length} hand classes scoped to this one defined preflop spot.` }}
           </p>
           <p>
-            Not applicable to 6-max / MTT / BB defend / different rake / stack / ante / open size.
+            {{ isZh
+              ? '不适用于多人局（6-max）、锦标赛（MTT）、大盲防守或不同筹码/抽水/开池尺度。'
+              : 'Not applicable to 6-max, MTT, BB defend, or different stack, rake, ante, or open-size assumptions.' }}
           </p>
         </aside>
 
         <div class="pack-footer">
           <div>
-            <span>Source · 来源</span>
+            <span>{{ isZh ? '数据来源' : 'Source' }}</span>
             <strong>{{ pack.source.toolOrPublisher }} · {{ pack.source.sourceUrlOrMethod }}</strong>
           </div>
           <button type="button" class="primary-button" @click="showDetails">
-            Inspect scenario · 查看情境
+            {{ isZh ? '查看情境与开始' : 'Inspect & start' }}
           </button>
         </div>
       </div>
 
       <p class="local-record-note">
-        Independent local observations: {{ storageRecord.observations.length }} / {{ maxObservations }}
-        · postsoma_scenario_library_v1
+        {{ isZh
+          ? `本地已保存 ${storageRecord.observations.length} / ${maxObservations} 条练习观察。`
+          : `${storageRecord.observations.length} / ${maxObservations} local observations saved.` }}
       </p>
     </section>
 
-    <section v-else-if="view === 'details'" class="details" aria-label="Scenario pack details">
+    <section v-else-if="view === 'details'" class="details" :aria-label="isZh ? '情境包详情' : 'Scenario pack details'">
       <button type="button" class="text-button" @click="showOverview">
-        Back to library · 返回情境库
+        {{ isZh ? '返回情境库' : 'Back to library' }}
       </button>
 
       <div class="detail-grid">
         <section class="detail-card">
-          <span class="detail-label">Pack conditions · 场景条件</span>
-          <h3>{{ pack.title.en }}</h3>
-          <p>{{ pack.title.zh }}</p>
+          <span class="detail-label">{{ isZh ? '场景条件' : 'Pack conditions' }}</span>
+          <h3>{{ isZh ? pack.title.zh : pack.title.en }}</h3>
           <dl>
-            <div><dt>Format</dt><dd>Heads-up cash · 2 players</dd></div>
-            <div><dt>Hero</dt><dd>SB / Button</dd></div>
-            <div><dt>Stack</dt><dd>{{ pack.effectiveStackBB }} BB</dd></div>
-            <div><dt>Prior action</dt><dd>Unopened · no prior sequence</dd></div>
-            <div><dt>Open size</dt><dd>{{ pack.openSizeBB }} BB</dd></div>
-            <div><dt>Rake assumption</dt><dd>Unknown · 抽水假设未知</dd></div>
+            <div><dt>{{ isZh ? '赛制' : 'Format' }}</dt><dd>{{ isZh ? '单挑现金局 · 2 人' : 'Heads-up cash · 2 players' }}</dd></div>
+            <div><dt>{{ isZh ? 'Hero 位置' : 'Hero' }}</dt><dd>SB / Button</dd></div>
+            <div><dt>{{ isZh ? '有效筹码' : 'Stack' }}</dt><dd>{{ pack.effectiveStackBB }} BB</dd></div>
+            <div><dt>{{ isZh ? '前序行动' : 'Prior action' }}</dt><dd>{{ isZh ? '无人入池' : 'Unopened · no prior sequence' }}</dd></div>
+            <div><dt>{{ isZh ? '开池尺度' : 'Open size' }}</dt><dd>{{ pack.openSizeBB }} BB</dd></div>
+            <div><dt>{{ isZh ? '抽水假设' : 'Rake assumption' }}</dt><dd>{{ isZh ? '未知' : 'Unknown' }}</dd></div>
           </dl>
         </section>
 
         <section class="detail-card evidence-card">
-          <span class="detail-label">Evidence / Source / Version</span>
-          <h3>{{ evidence.name.en }} · {{ evidence.name.zh }}</h3>
-          <p>{{ evidence.definition.en }}</p>
-          <p>{{ evidence.definition.zh }}</p>
+          <span class="detail-label">{{ isZh ? '证据等级与来源' : 'Evidence & source' }}</span>
+          <h3>{{ isZh ? evidence.name.zh : evidence.name.en }}</h3>
+          <p>{{ isZh ? evidence.definition.zh : evidence.definition.en }}</p>
           <dl>
-            <div><dt>Evidence</dt><dd>{{ evidence.id }}</dd></div>
-            <div><dt>Pack version</dt><dd>{{ pack.version }}</dd></div>
-            <div><dt>Source type</dt><dd>Internal heuristic snapshot</dd></div>
-            <div><dt>Publisher</dt><dd>{{ pack.source.toolOrPublisher }}</dd></div>
-            <div><dt>License</dt><dd>{{ pack.source.license }}</dd></div>
+            <div><dt>{{ isZh ? '证据等级' : 'Evidence' }}</dt><dd>{{ evidence.id }}</dd></div>
+            <div><dt>{{ isZh ? '版本' : 'Pack version' }}</dt><dd>{{ pack.version }}</dd></div>
+            <div><dt>{{ isZh ? '来源类型' : 'Source type' }}</dt><dd>{{ isZh ? '内部启发式快照' : 'Internal heuristic snapshot' }}</dd></div>
+            <div><dt>{{ isZh ? '发布方' : 'Publisher' }}</dt><dd>{{ pack.source.toolOrPublisher }}</dd></div>
+            <div><dt>{{ isZh ? '许可' : 'License' }}</dt><dd>{{ pack.source.license }}</dd></div>
           </dl>
           <small>
-            Internally consistent and auditable, but not Solver calibrated.
-            内部一致且可审计，但不是 Solver 校准策略。
+            {{ isZh
+              ? '内部一致且可复查，但并非 Solver 校准策略。'
+              : 'Internally consistent and auditable, but not solver-calibrated.' }}
           </small>
         </section>
       </div>
 
       <section class="limitations-card">
-        <span class="detail-label">Complete limitations · 完整限制</span>
+        <span class="detail-label">{{ isZh ? '适用限制' : 'Limitations' }}</span>
         <ul>
-          <li v-for="limitation in pack.limitations" :key="limitation">{{ limitation }}</li>
+          <li v-for="limitation in localizedLimitations" :key="limitation">{{ limitation }}</li>
         </ul>
-        <p>
-          These limits are part of the training contract, not optional fine print.
-          这些限制是训练契约的一部分，不是可隐藏的小字说明。
-        </p>
       </section>
 
       <section class="bridge-card">
         <div>
-          <span class="detail-label">Node 2 · L1 Math fact</span>
-          <h3>Independent Price Bridge · 独立价格桥接</h3>
+          <span class="detail-label">{{ isZh ? '节点 2 · L1 数学事实' : 'Node 2 · L1 Math fact' }}</span>
+          <h3>{{ isZh ? '独立价格概念练习' : 'Independent price exercise' }}</h3>
         </div>
         <p>
-          Price Bridge is an independent concept exercise, not a continuation of this hand.
-          价格桥接是独立的概念练习，不是这手牌在真实牌局中的后续发展。
+          {{ isZh
+            ? '第二题是独立的底池赔率练习，并不代表上一手翻前牌局的后续发展。'
+            : 'The second question is an independent pot-odds exercise, not a continuation of the preflop hand.' }}
         </p>
         <small>
-          It reuses 8 fixed pot-odds-v1 questions. Different Scenario IDs can reference the same math concept.
-          它复用 8 道固定数学题；不同 Scenario ID 可能映射到相同价格概念。
+          {{ isZh
+            ? '如需练习完整 32 题价格目录，可在总览打开“价格计算（32 题）”。'
+            : 'For the full 32-question catalog, open Price Builder (32 spots) from the overview.' }}
         </small>
-      </section>
-
-      <section class="dedupe-card">
-        <span class="detail-label">This session · 本轮真实去重边界</span>
-        <ul>
-          <li>Scenario IDs are unique · Scenario ID 不重复。</li>
-          <li>Preflop hand classes are unique · 翻前手牌类别不重复。</li>
-          <li>Price Bridges use 8 fixed math questions and may repeat across scenarios.</li>
-          <li>All current position-specific scenarios are SB/Button.</li>
-          <li>This is not a multi-position or full-hand simulation · 不是多位置或完整牌局模拟。</li>
-        </ul>
       </section>
 
       <aside class="start-summary">
         <div>
-          <strong>Target: {{ schedulerConfig.sessionSize }} unique Scenario IDs</strong>
-          <span>Cooldown: latest {{ schedulerConfig.cooldown.recentScenarioCount }} scenarios or {{ schedulerConfig.cooldown.durationHours }} hours</span>
-          <span>Stored observations available: {{ storageRecord.observations.length }}</span>
+          <strong>{{ isZh ? `本轮目标：${schedulerConfig.sessionSize} 道不重复情境` : `Target: ${schedulerConfig.sessionSize} unique scenarios` }}</strong>
+          <span>{{ isZh ? `已有本地观察记录：${storageRecord.observations.length}` : `Saved observations: ${storageRecord.observations.length}` }}</span>
         </div>
         <button type="button" class="primary-button" @click="startSession">
-          Start a unique session · 开始不重复练习
+          {{ isZh ? '开始不重复练习' : 'Start unique session' }}
         </button>
       </aside>
       <p v-if="startError" class="error-message" role="alert">{{ startError }}</p>
@@ -161,8 +151,11 @@
 
     <section v-else-if="view === 'session'" class="session-view">
       <aside v-if="sessionWasShortened" class="session-notice" role="status">
-        <strong>Session shortened to {{ activeSession.items.length }} unique scenarios.</strong>
-        <span>为避免重复情境，本轮练习已缩短。</span>
+        <strong>
+          {{ isZh
+            ? `为避免重复情境，本轮练习已缩短至 ${activeSession.items.length} 道。`
+            : `Session shortened to ${activeSession.items.length} unique scenarios.` }}
+        </strong>
       </aside>
       <ScenarioSession
         :session="activeSession"
@@ -172,83 +165,82 @@
       />
     </section>
 
-    <section v-else class="review" aria-label="Scenario session review">
+    <section v-else class="review" :aria-label="isZh ? '本轮复盘' : 'Scenario session review'">
       <div class="review-status" :class="{ exited: sessionOutcome.exited }">
-        <span class="detail-label">Session Review · 本轮复盘</span>
-        <h3>{{ sessionOutcome.exited ? 'Session ended early · 已提前结束' : 'Session complete · 本轮完成' }}</h3>
+        <span class="detail-label">{{ isZh ? '本轮复盘' : 'Session review' }}</span>
+        <h3>
+          {{ sessionOutcome.exited
+            ? (isZh ? '已提前结束本轮' : 'Session ended early')
+            : (isZh ? '本轮练习完成' : 'Session complete') }}
+        </h3>
         <p>
-          {{ completedScenarioCount }} Scenario IDs answered out of {{ activeSession.items.length }} scheduled.
-          实际完成 {{ completedScenarioCount }} 个不重复翻前情境。
+          {{ isZh
+            ? `共完成 ${completedScenarioCount} / ${activeSession.items.length} 道不重复翻前情境。`
+            : `Completed ${completedScenarioCount} of ${activeSession.items.length} unique preflop scenarios.` }}
         </p>
       </div>
 
-      <div class="review-grid" aria-label="Decision result counts">
-        <div><strong>{{ resultCounts.primary_alignment }}</strong><span>Primary alignment · 主要倾向</span></div>
-        <div><strong>{{ resultCounts.acceptable_mix }}</strong><span>Acceptable mix · 混合可接受</span></div>
-        <div><strong>{{ resultCounts.boundary_tie }}</strong><span>Boundary tie · 并列边界</span></div>
-        <div><strong>{{ resultCounts.off_range }}</strong><span>Off range · 0% 行动</span></div>
-        <div><strong>{{ resultCounts.math_alignment }}</strong><span>Math aligned · 数学一致</span></div>
-        <div><strong>{{ resultCounts.math_review }}</strong><span>Math review · 数学复习</span></div>
+      <div class="review-grid" :aria-label="isZh ? '结果统计' : 'Decision result counts'">
+        <div><strong>{{ resultCounts.primary_alignment }}</strong><span>{{ isZh ? '主要倾向' : 'Primary alignment' }}</span></div>
+        <div><strong>{{ resultCounts.acceptable_mix }}</strong><span>{{ isZh ? '混合可接受' : 'Acceptable mix' }}</span></div>
+        <div><strong>{{ resultCounts.boundary_tie }}</strong><span>{{ isZh ? '并列边界' : 'Boundary tie' }}</span></div>
+        <div><strong>{{ resultCounts.off_range }}</strong><span>{{ isZh ? '0% 行动' : 'Off range' }}</span></div>
+        <div><strong>{{ resultCounts.math_alignment }}</strong><span>{{ isZh ? '数学一致' : 'Math aligned' }}</span></div>
+        <div><strong>{{ resultCounts.math_review }}</strong><span>{{ isZh ? '数学复习' : 'Math review' }}</span></div>
       </div>
 
-      <section class="review-section">
-        <span class="detail-label">Scheduled source mix · 调度来源</span>
-        <div class="source-grid">
-          <div><strong>{{ sourceCounts.fresh }}</strong><span>Fresh · 近期未出现</span></div>
-          <div><strong>{{ sourceCounts.mistake_review }}</strong><span>Mistake review · 错题复习</span></div>
-          <div><strong>{{ sourceCounts.mistake_review_cooldown_override }}</strong><span>Review cooldown override · 错题覆盖冷却</span></div>
-          <div><strong>{{ sourceCounts.boundary }}</strong><span>Boundary · 边界情境</span></div>
-          <div><strong>{{ sourceCounts.cooldown_release }}</strong><span>Cooldown released · 释放冷却</span></div>
-        </div>
-      </section>
+      <details class="diagnostics-disclosure">
+        <summary>{{ isZh ? '查看调度诊断与技术详情' : 'Scheduling diagnostics & technical details' }}</summary>
+        <section class="review-section">
+          <span class="detail-label">{{ isZh ? '选题来源' : 'Selection sources' }}</span>
+          <div class="source-grid">
+            <div><strong>{{ sourceCounts.fresh }}</strong><span>{{ isZh ? '近期未出现' : 'Fresh' }}</span></div>
+            <div><strong>{{ sourceCounts.mistake_review }}</strong><span>{{ isZh ? '错题复习' : 'Mistake review' }}</span></div>
+            <div><strong>{{ sourceCounts.mistake_review_cooldown_override }}</strong><span>{{ isZh ? '错题优先' : 'Review priority' }}</span></div>
+            <div><strong>{{ sourceCounts.boundary }}</strong><span>{{ isZh ? '边界情境' : 'Boundary' }}</span></div>
+            <div><strong>{{ sourceCounts.cooldown_release }}</strong><span>{{ isZh ? '释放冷却' : 'Cooldown released' }}</span></div>
+          </div>
+        </section>
 
-      <section class="review-section facts-section">
-        <span class="detail-label">Scheduled uniqueness · 已调度内容的去重情况</span>
-        <ul>
-          <li>{{ uniqueScenarioCount }} unique Scenario IDs.</li>
-          <li>{{ uniqueHandCount }} unique preflop hand classes.</li>
-          <li>{{ uniquePriceQuestionCount }} unique Price Bridge questions used from an 8-question fixed pool.</li>
-          <li>One position only: SB/Button · 当前只有一个位置。</li>
-          <li>{{ sessionOutcome.skippedBridgeCount }} independent Price Bridges skipped by choice.</li>
-        </ul>
-      </section>
+        <section class="review-section facts-section">
+          <span class="detail-label">{{ isZh ? '本轮去重情况' : 'Uniqueness summary' }}</span>
+          <ul>
+            <li>{{ isZh ? `${uniqueScenarioCount} 个不重复情境 ID` : `${uniqueScenarioCount} unique scenario IDs` }}</li>
+            <li>{{ isZh ? `${uniqueHandCount} 类不重复起手牌` : `${uniqueHandCount} unique preflop hand classes` }}</li>
+            <li>{{ isZh ? `独立价格练习跳过 ${sessionOutcome.skippedBridgeCount} 次` : `${sessionOutcome.skippedBridgeCount} optional price exercises skipped` }}</li>
+            <li>{{ isZh ? '当前位置仅限 SB / Button' : 'Current position pool: SB / Button only' }}</li>
+          </ul>
+        </section>
 
-      <section class="review-section diagnostics-section">
-        <span class="detail-label">Scheduler diagnostics · 调度诊断</span>
-        <aside class="library-limitation">
-          <strong>Current library limitation · 当前情境库限制</strong>
-          <p>
-            Only one admitted position-specific strategy pack is available: SB/Button.
-            目前只有一个通过准入的位置策略包：SB/Button。
-          </p>
-        </aside>
+        <section class="review-section diagnostics-section">
+          <ul v-if="diagnosticMessages.length">
+            <li v-for="message in diagnosticMessages" :key="message">{{ message }}</li>
+          </ul>
+          <p v-else>{{ isZh ? '本轮无需调度降级。' : 'No scheduler degradation was required.' }}</p>
+        </section>
 
-        <ul v-if="diagnosticMessages.length">
-          <li v-for="message in diagnosticMessages" :key="message">{{ message }}</li>
-        </ul>
-        <p v-else>No scheduler degradation was required · 本轮无需调度降级。</p>
-      </section>
+        <footer class="review-footer">
+          <span>Session {{ activeSession.sessionId }}</span>
+          <span>Seed {{ sessionCapture.seed }}</span>
+          <span>{{ isZh ? `观察记录 ${storageRecord.observations.length} / ${maxObservations}` : `Observations ${storageRecord.observations.length} / ${maxObservations}` }}</span>
+        </footer>
+      </details>
 
       <div class="review-actions">
         <button type="button" class="primary-button" @click="startSession">
-          Start another session · 再练一轮
+          {{ isZh ? '再练一轮' : 'Start another session' }}
         </button>
         <button type="button" class="secondary-button" @click="showDetails">
-          Back to pack details · 返回训练包详情
+          {{ isZh ? '返回训练包详情' : 'Back to pack details' }}
         </button>
       </div>
-
-      <footer class="review-footer">
-        <span>Session {{ activeSession.sessionId }}</span>
-        <span>Seed {{ sessionCapture.seed }}</span>
-        <span>Observations stored: {{ storageRecord.observations.length }} / {{ maxObservations }}</span>
-      </footer>
     </section>
   </article>
 </template>
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
+import { isZh } from '@/i18n/locale.js'
 import ScenarioSession from '@/components/lobby/ScenarioSession.vue'
 import { EVIDENCE_LEVELS_BY_ID } from '@/training/scenarios/evidence-levels.js'
 import { SCENARIO_01_HU_BTN_FIRST_IN_100BB_V1 } from '@/training/scenarios/scenario-library-v1.js'
@@ -266,6 +258,19 @@ const schedulerConfig = SCENARIO_SCHEDULER_V1
 const maxObservations = SCENARIO_TRAINING_MAX_OBSERVATIONS
 const evidence = EVIDENCE_LEVELS_BY_ID[pack.evidenceLevel]
 
+const LIMITATIONS_ZH = Object.freeze({
+  'Not solver-calibrated': '未经 Solver 校准',
+  'Not applicable to 6-max': '不适用于 6 人桌（6-max）',
+  'Not applicable to MTT': '不适用于锦标赛（MTT）',
+  'Not applicable to BB defend': '不适用于大盲防守（BB defend）',
+  'Not applicable to different stack, rake, ante, or open-size assumptions': '不适用于不同筹码深度、抽水、前注或开池尺度假设',
+  'Does not generate or represent a postflop continuation': '不生成也不代表翻后牌局的延续'
+})
+
+const localizedLimitations = computed(() => (
+  isZh.value ? pack.limitations.map((item) => LIMITATIONS_ZH[item] || item) : pack.limitations
+))
+
 const view = ref('overview')
 const viewHeading = ref(null)
 const activeSession = ref(null)
@@ -275,11 +280,20 @@ const sessionOutcome = ref({ exited: false, skippedBridgeCount: 0 })
 const storageRecord = ref(loadScenarioTrainingRecord())
 const startError = ref('')
 
-const viewTitle = computed(() => ({
-  overview: 'Auditable short scenarios · 可审计短情境',
-  details: 'Scenario 01 conditions and evidence · 条件与证据',
-  review: 'What this session actually trained · 本轮实际训练内容'
-})[view.value] || 'Scenario Library · 情境库')
+const viewTitle = computed(() => {
+  const titles = isZh.value
+    ? {
+        overview: '短情境综合练习',
+        details: '情境 01 条件与证据边界',
+        review: '本轮实际训练内容'
+      }
+    : {
+        overview: 'Scenario Practice',
+        details: 'Scenario 01 conditions and evidence',
+        review: 'What this session actually trained'
+      }
+  return titles[view.value] || (isZh.value ? '短情境综合练习' : 'Scenario Practice')
+})
 
 const focusViewHeading = () => nextTick(() => viewHeading.value?.focus())
 
@@ -408,26 +422,28 @@ const diagnosticMessages = computed(() => {
 
   diagnostics.quotaShortfalls.forEach(({ category, requested, scheduledFromCategory }) => {
     messages.push(
-      `${category}: requested ${requested}, available ${scheduledFromCategory}; remaining slots were transparently reallocated when possible.`
+      isZh.value
+        ? `${category}：需要 ${requested} 道，可用 ${scheduledFromCategory} 道，其余名额已透明调配。`
+        : `${category}: requested ${requested}, available ${scheduledFromCategory}; remaining slots were reallocated when possible.`
     )
   })
   diagnostics.cooldownOverrides.forEach(({ reason }) => {
     messages.push(reason === 'mistake_review_cooldown_override'
-      ? 'A genuine review item returned inside cooldown · 真实错题覆盖了冷却限制。'
-      : 'The longest-unseen cooled scenario was released to avoid duplicates · 已释放最久未见的冷却情境。')
+      ? (isZh.value ? '真实错题优先于冷却限制回到本轮。' : 'A review item returned inside the cooldown window.')
+      : (isZh.value ? '已释放最久未见的冷却情境以避免重复。' : 'The longest-unseen cooled scenario was released to avoid duplicates.'))
   })
   diagnostics.diversityWarnings.forEach(({ type }) => {
     if (type.includes('positions')) {
-      messages.push('Position diversity is unavailable because only SB/Button is admitted · 当前仅有 SB/Button，无法提供位置多样性。')
+      messages.push(isZh.value ? '当前仅包含 SB / Button 位置。' : 'Only SB / Button positions are currently available.')
     } else {
-      messages.push('The configured concept diversity could not be fully satisfied · 无法完全满足概念多样性配置。')
+      messages.push(isZh.value ? '无法完全满足概念多样性配置。' : 'The configured concept diversity could not be fully satisfied.')
     }
   })
   if (diagnostics.fallbackReasons.includes('session_shortened_unique_scenarios_exhausted')) {
-    messages.push('Session shortened to avoid repeating scenarios · 为避免重复情境，本轮练习已缩短。')
+    messages.push(isZh.value ? '为避免重复情境，本轮练习已缩短。' : 'Session shortened to avoid repeating scenarios.')
   }
   if (diagnostics.fallbackReasons.includes('configured_mix_unavailable_reallocated')) {
-    messages.push('Unavailable fresh/review/boundary quota was reallocated without duplicating a Scenario ID · 缺失配额已透明调配，未重复 Scenario ID。')
+    messages.push(isZh.value ? '缺失配额已透明调配，未重复情境 ID。' : 'Unavailable quota was reallocated without duplicating a scenario ID.')
   }
   return [...new Set(messages)]
 })
@@ -465,18 +481,22 @@ const diagnosticMessages = computed(() => {
 .pack-number {
   color: var(--accent-primary);
   font-size: var(--font-size-meta);
-  font-weight: 850;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
-.library-header h2 {
+.library-header h3 {
   margin-top: 0.35rem;
-  font-size: clamp(1.45rem, 3vw, 2rem);
-  font-weight: 850;
+  font-size: clamp(1.3rem, 2.6vw, 1.75rem);
+  font-weight: 700;
 }
 
-.library-header h2:focus {
+.library-header h3:focus {
+  outline: none;
+}
+
+.library-header h3:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 4px;
 }
@@ -485,7 +505,7 @@ const diagnosticMessages = computed(() => {
   max-width: 66ch;
   margin-top: 0.42rem;
   color: var(--text-secondary);
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -505,8 +525,8 @@ const diagnosticMessages = computed(() => {
   background: rgba(217, 173, 88, 0.08);
   border: 1px solid rgba(217, 173, 88, 0.24);
   border-radius: var(--radius-pill);
-  font-size: 0.69rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -564,7 +584,7 @@ const diagnosticMessages = computed(() => {
 .review-grid span,
 .source-grid span {
   color: var(--text-tertiary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
@@ -572,14 +592,14 @@ const diagnosticMessages = computed(() => {
 .review-grid strong,
 .source-grid strong {
   color: var(--text-primary);
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
 .review-grid strong,
 .source-grid strong {
   color: var(--accent-primary-strong);
-  font-size: 1.45rem;
+  font-size: var(--text-xl);
 }
 
 .evidence-row {
@@ -589,7 +609,7 @@ const diagnosticMessages = computed(() => {
   gap: 0.45rem;
   margin-top: 0.75rem;
   color: var(--text-secondary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
 }
 
 .scope-warning,
@@ -609,7 +629,7 @@ const diagnosticMessages = computed(() => {
 .session-notice span {
   display: block;
   color: var(--accent-primary-strong);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
 }
 
 .scope-warning p,
@@ -617,7 +637,7 @@ const diagnosticMessages = computed(() => {
 .session-notice span {
   margin-top: 0.25rem;
   color: var(--text-secondary);
-  font-size: 0.73rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -639,12 +659,12 @@ const diagnosticMessages = computed(() => {
 .local-record-note,
 .review-footer {
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .pack-footer strong {
   color: var(--text-secondary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 
@@ -659,8 +679,8 @@ const diagnosticMessages = computed(() => {
   color: var(--accent-primary-strong);
   background: transparent;
   border: 0;
-  font-size: 0.76rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
 }
 
 .detail-grid {
@@ -678,7 +698,7 @@ const diagnosticMessages = computed(() => {
 .diagnostics-section > p {
   margin-top: 0.35rem;
   color: var(--text-secondary);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -696,12 +716,12 @@ const diagnosticMessages = computed(() => {
 
 .detail-card dt {
   color: var(--text-tertiary);
-  font-size: 0.67rem;
+  font-size: var(--text-xs);
 }
 
 .detail-card dd {
   color: var(--text-secondary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 
@@ -710,7 +730,7 @@ const diagnosticMessages = computed(() => {
   display: block;
   margin-top: 0.55rem;
   color: var(--accent-primary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -733,7 +753,7 @@ const diagnosticMessages = computed(() => {
 .review-section li {
   margin-top: 0.28rem;
   color: var(--text-secondary);
-  font-size: 0.73rem;
+  font-size: var(--text-xs);
   line-height: 1.48;
 }
 
@@ -752,7 +772,7 @@ const diagnosticMessages = computed(() => {
 
 .start-summary strong {
   color: var(--text-primary);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .primary-button,
@@ -763,8 +783,8 @@ const diagnosticMessages = computed(() => {
   justify-content: center;
   padding: 0.68rem 0.9rem;
   border-radius: var(--radius-md);
-  font-size: 0.79rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
   transition: filter 0.18s ease, border-color 0.18s ease;
   touch-action: manipulation;
 }
@@ -797,7 +817,7 @@ const diagnosticMessages = computed(() => {
 .error-message {
   margin-top: 0.5rem;
   color: var(--danger);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
 }
 
 .session-view {
@@ -889,6 +909,24 @@ const diagnosticMessages = computed(() => {
   .secondary-button {
     width: 100%;
   }
+}
+
+.diagnostics-disclosure {
+  margin-top: 1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: rgba(7, 5, 4, 0.28);
+  padding: 0.65rem 0.9rem;
+}
+
+.diagnostics-disclosure > summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,7 +3,7 @@
     <header class="drill-header">
       <div>
         <span class="section-kicker">{{ copy.kicker }}</span>
-        <h2 id="pot-odds-title">{{ copy.title }}</h2>
+        <h3 id="pot-odds-title">{{ copy.title }}</h3>
         <p>{{ copy.description }}</p>
       </div>
       <div class="version-stack">
@@ -13,7 +13,7 @@
     </header>
 
     <section class="skill-review" :aria-label="isZh ? '按薄弱能力复习' : 'Review by skill'">
-      <h3>{{ isZh ? '按薄弱能力复习' : 'Review by skill' }}</h3>
+      <h4>{{ isZh ? '按薄弱能力复习' : 'Review by skill' }}</h4>
       <p>{{ isZh ? '数字表示仍需复习的题目数。混合复习优先安排薄弱能力涉及的题目；每项答对后仅清除该项错误。记录保存在此浏览器。' : 'Counts show unresolved questions. Mixed review prioritizes weak skills; a correct answer clears only that skill. Records stay in this browser.' }}</p>
       <div class="skill-review-buttons">
         <button v-for="skill in reviewSkills" :key="skill.id" type="button" class="secondary-button"
@@ -824,6 +824,13 @@ const advanceQuestion = () => {
 .skill-review { margin-block: 1rem; padding: 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
 .skill-review p { line-height: 1.7; margin-block: .7rem; }
 .skill-review-buttons { display: flex; flex-wrap: wrap; gap: .7rem; }
+.skill-review-buttons .secondary-button:disabled {
+  opacity: 1;
+  color: var(--text-tertiary);
+  border-color: var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: default;
+}
 
 .odds-drill {
   width: 100%;
@@ -871,15 +878,15 @@ const advanceQuestion = () => {
 .feedback-label {
   color: var(--accent-primary);
   font-size: var(--font-size-meta);
-  font-weight: 850;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
-.drill-header h2 {
+.drill-header h3 {
   margin-top: 0.35rem;
   font-size: clamp(1.45rem, 3vw, 2rem);
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .drill-header p {
@@ -904,7 +911,7 @@ const advanceQuestion = () => {
 .version-stack small {
   color: var(--text-tertiary);
   font-family: var(--font-family-mono);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .version-badge,
@@ -914,8 +921,8 @@ const advanceQuestion = () => {
   background: rgba(217, 173, 88, 0.08);
   border: 1px solid rgba(217, 173, 88, 0.24);
   border-radius: var(--radius-pill);
-  font-size: 0.72rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -926,7 +933,7 @@ const advanceQuestion = () => {
 .session-progress > div:first-child {
   align-items: center;
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
 }
 
 .session-progress strong {
@@ -1001,8 +1008,8 @@ const advanceQuestion = () => {
   border: 1px solid var(--border-subtle);
   border-radius: 50%;
   font-family: var(--font-family-mono);
-  font-size: 0.72rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
 }
 
 .step-indicator strong,
@@ -1013,11 +1020,11 @@ const advanceQuestion = () => {
 
 .step-indicator strong {
   color: inherit;
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
 }
 
 .step-indicator small {
-  font-size: 0.64rem;
+  font-size: var(--text-xs);
 }
 
 .step-indicator li.active {
@@ -1052,7 +1059,7 @@ const advanceQuestion = () => {
 .step-heading p {
   margin-top: 0.2rem;
   color: var(--text-tertiary);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 .step-heading h3:focus,
@@ -1079,8 +1086,8 @@ const advanceQuestion = () => {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   font: inherit;
-  font-size: 0.9rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
@@ -1094,7 +1101,7 @@ const advanceQuestion = () => {
 .comparison-options button small {
   margin-top: 0.12rem;
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .number-options button:not(:disabled):hover,
@@ -1140,13 +1147,13 @@ const advanceQuestion = () => {
   gap: 0.18rem;
   color: var(--text-secondary);
   font-family: var(--font-family-mono);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
 }
 
 .formula-hint small,
 .step-feedback small {
   color: var(--text-tertiary);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -1159,9 +1166,9 @@ const advanceQuestion = () => {
 .step-feedback > span {
   display: block;
   color: var(--accent-primary);
-  font-size: 0.68rem;
-  font-weight: 850;
-  letter-spacing: 0.08em;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -1170,7 +1177,7 @@ const advanceQuestion = () => {
   margin-top: 0.35rem;
   color: var(--text-primary);
   font-family: var(--font-family-mono);
-  font-size: 1.2rem;
+  font-size: var(--text-lg);
 }
 
 .assumption-reveal p,
@@ -1178,7 +1185,7 @@ const advanceQuestion = () => {
 .concept-boundaries p {
   margin-top: 0.35rem;
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -1186,7 +1193,7 @@ const advanceQuestion = () => {
 .concept-boundaries h4 {
   margin-top: 0.3rem;
   color: var(--text-primary);
-  font-size: 0.98rem;
+  font-size: var(--text-base);
 }
 
 .step-feedback code {
@@ -1194,7 +1201,7 @@ const advanceQuestion = () => {
   margin-top: 0.55rem;
   color: var(--text-primary);
   font-family: var(--font-family-mono);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1231,14 +1238,14 @@ const advanceQuestion = () => {
 .reasoning-review span,
 .reasoning-review small {
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
 .reasoning-review p {
   margin-top: 0.28rem;
   color: var(--text-secondary);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
 }
 
 .reasoning-review strong {
@@ -1259,14 +1266,14 @@ const advanceQuestion = () => {
 
 .concept-boundaries dt {
   color: var(--accent-primary-strong);
-  font-size: 0.74rem;
-  font-weight: 800;
+  font-size: var(--text-xs);
+  font-weight: 700;
 }
 
 .concept-boundaries dd {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -1296,7 +1303,7 @@ const advanceQuestion = () => {
 .action-comparison span,
 .summary-grid span {
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .question-facts strong,
@@ -1304,7 +1311,7 @@ const advanceQuestion = () => {
 .action-comparison strong {
   color: var(--text-primary);
   font-family: var(--font-family-mono);
-  font-size: 1rem;
+  font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1347,15 +1354,15 @@ const advanceQuestion = () => {
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  font-size: 0.94rem;
-  font-weight: 850;
+  font-size: var(--text-base);
+  font-weight: 700;
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
 .decision-actions button small {
   margin-top: 0.12rem;
   color: var(--text-tertiary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .decision-actions button:not(:disabled):hover {
@@ -1388,7 +1395,7 @@ const advanceQuestion = () => {
   grid-column: 1 / -1;
   margin: -0.3rem 0 0;
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 
 .answer-state.ready {
@@ -1405,7 +1412,7 @@ const advanceQuestion = () => {
 .start-row p,
 .mistake-notice {
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 
 .primary-button,
@@ -1416,8 +1423,8 @@ const advanceQuestion = () => {
   justify-content: center;
   padding: 0.68rem 0.95rem;
   border-radius: var(--radius-md);
-  font-size: 0.86rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
   transition: transform 0.18s ease, filter 0.18s ease;
 }
 
@@ -1505,7 +1512,7 @@ const advanceQuestion = () => {
 .formula-box code {
   color: var(--text-secondary);
   font-family: var(--font-family-mono);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   white-space: normal;
 }
 
@@ -1513,20 +1520,20 @@ const advanceQuestion = () => {
 .explanation-box small,
 .result-separation span {
   color: var(--accent-primary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 
 .explanation-box p,
 .result-separation p {
   color: var(--text-secondary);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
 .explanation-box p + p {
   margin-top: 0.2rem;
   color: var(--text-tertiary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
 }
 
 .result-separation {
@@ -1536,7 +1543,7 @@ const advanceQuestion = () => {
 
 .result-separation strong {
   color: var(--accent-primary-strong);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .result-separation p {
@@ -1570,7 +1577,7 @@ const advanceQuestion = () => {
   max-width: 66ch;
   margin: 0.45rem auto 0;
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
 }
 
 .summary-grid {
@@ -1596,7 +1603,7 @@ const advanceQuestion = () => {
 
 .review-queue-note {
   color: var(--text-tertiary) !important;
-  font-size: 0.74rem !important;
+  font-size: var(--text-xs) !important;
 }
 
 .number-options button:focus-visible,
@@ -1672,11 +1679,11 @@ const advanceQuestion = () => {
   }
 
   .step-indicator strong {
-    font-size: 0.66rem;
+    font-size: var(--text-xs);
   }
 
   .step-indicator small {
-    font-size: 0.6rem;
+    font-size: var(--text-xs);
   }
 
   .start-row,

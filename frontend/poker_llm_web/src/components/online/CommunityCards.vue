@@ -104,8 +104,8 @@ const dealtCardsLabel = computed(() => (
 
 .stage-label {
   font-size: var(--font-size-meta);
-  font-weight: 850;
-  letter-spacing: 0.08em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   color: var(--text-secondary);
   background-color: rgba(0, 0, 0, 0.28);
   padding: 0.22rem 0.7rem;
@@ -124,23 +124,23 @@ const dealtCardsLabel = computed(() => (
 }
 
 .pot-label {
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
-  letter-spacing: 1px;
+  letter-spacing: var(--tracking-caps);
   font-weight: 600;
 }
 
 .pot-value {
   color: var(--accent-turn);
   font-size: clamp(1.15rem, 2.5vw, 1.45rem);
-  font-weight: 900;
+  font-weight: 700;
   display: flex;
   align-items: center;
   gap: 5px;
 }
 
 .chip-dot {
-  font-size: 9px;
+  font-size: var(--text-xs);
 }
 
 /* 5-card row */

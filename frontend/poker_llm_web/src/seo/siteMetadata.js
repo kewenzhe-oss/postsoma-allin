@@ -6,8 +6,8 @@ export const BRAND_NAME = 'POSTSOMA · ALLIN'
 export const BRAND_SIGNATURE = 'POSTSOMA-2050'
 
 export const PUBLIC_ROUTES = Object.freeze([
-  Object.freeze({ path: '/', url: SITE_URL, lastModified: '2026-11-12', changeFrequency: 'weekly', priority: 1 }),
-  Object.freeze({ path: '/about/', url: ABOUT_URL, lastModified: '2026-11-12', changeFrequency: 'monthly', priority: 0.7 })
+  Object.freeze({ path: '/', url: SITE_URL, lastModified: '2026-12-25', changeFrequency: 'weekly', priority: 1 }),
+  Object.freeze({ path: '/about/', url: ABOUT_URL, lastModified: '2026-12-25', changeFrequency: 'monthly', priority: 0.7 })
 ])
 
 export const PRIVATE_INDEX_PATHS = Object.freeze(['/room/', '/api/', '/ws/'])
@@ -86,8 +86,11 @@ const softwareSchema = (locale) => ({
   ),
   featureList: [
     'Five-question poker decision framework',
-    'Versioned heads-up preflop range reference',
-    'Pot odds and required-equity Price Builder',
+    'Guided river decision case',
+    'Unified Scenario Library (scenario-library-v1)',
+    'Versioned heads-up preflop range reference and drill',
+    'Pot odds and required-equity Price Builder (32-question catalog)',
+    'Range updating, combos/blockers, betting price, board changes, SPR/position, and betting purpose drills',
     'Hand and board Explorer',
     'Private heads-up friend rooms',
     'Bring Your Own Key AI free-play sandbox'

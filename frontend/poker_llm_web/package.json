@@ -18,6 +18,10 @@
     "check:decision-labs": "node scripts/check-decision-labs.mjs",
     "check:preflop-range": "node scripts/check-preflop-range.mjs",
     "check:scenario-library": "node scripts/check-scenario-library.mjs",
+    "check:unified-training": "node scripts/check-unified-training.mjs",
+    "check:bet-sizing": "node scripts/check-bet-sizing.mjs",
+    "check:gameplay-interaction": "node scripts/check-gameplay-interaction.mjs",
+    "check:typography": "node scripts/check-typography.mjs",
     "check:seo-geo": "node scripts/check-seo-geo.mjs"
   },
   "dependencies": {

@@ -118,15 +118,17 @@ const isVisible = computed(() => {
 
 <style scoped>
 .overlay-container {
+  overscroll-behavior: contain;
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 250;
+  z-index: var(--z-overlay);
   pointer-events: all;
-  background-color: rgba(8, 11, 15, 0.82);
-  backdrop-filter: blur(4px);
+  background: var(--material-backdrop);
+  backdrop-filter: var(--blur-backdrop);
+  -webkit-backdrop-filter: var(--blur-backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -141,11 +143,11 @@ const isVisible = computed(() => {
   flex-direction: column;
   align-items: center;
   gap: 1.5rem;
-  background: var(--bg-panel);
+  background: var(--material-sheet);
   padding: clamp(1rem, 4vw, 3rem);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-lg);
+  border-radius: 22px;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--specular-top), var(--shadow-lg);
 }
 
 .blocking-state button { min-height:44px; padding:.5rem 1rem; cursor:pointer; }
@@ -155,7 +157,7 @@ const isVisible = computed(() => {
   background: var(--bg-panel-raised);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-weight: 750;
+  font-weight: 600;
 }
 .blocking-state button.primary-blocking-btn {
   background: var(--accent-primary);
@@ -166,7 +168,7 @@ const isVisible = computed(() => {
 .blocking-state h3 {
   margin: 0;
   color: var(--text-secondary);
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: 0;
 }
 

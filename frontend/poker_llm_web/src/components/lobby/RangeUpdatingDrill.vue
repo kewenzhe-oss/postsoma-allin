@@ -35,7 +35,7 @@ function record(answer) {
 </script>
 <style scoped>
 .range-updating { padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); color: var(--text-primary); background: var(--bg-panel-solid); }
-h2 { margin-block: .7rem; } p { font-size: 1rem; line-height: 1.7; }
+h2 { margin-block: .7rem; } p { font-size: var(--text-base); line-height: 1.7; }
 .range-controls { display: flex; flex-wrap: wrap; gap: .7rem; margin-block: 1rem; }
 button { min-height: 44px; padding: .7rem 1rem; font: inherit; color: var(--text-primary); background: var(--bg-panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius-md); cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; } button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }

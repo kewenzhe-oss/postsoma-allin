@@ -159,7 +159,7 @@ const shouldShowCards = computed(() => true)
 </script>
 
 <style scoped>
-.result-tag { position:absolute; right:.3rem; top:-.65rem; padding:.1rem .35rem; border-radius:6px; background:var(--bg-panel-solid); color:var(--accent-primary); font-size:.8rem; font-weight:700; }
+.result-tag { position:absolute; right:.3rem; top:-.65rem; padding:.1rem .35rem; border-radius:6px; background:var(--bg-panel-solid); color:var(--accent-primary); font-size:var(--text-sm); font-weight:700; }
 /* ── Wrapper: stacking context ────────────────────── */
 .seat-wrapper {
   position: relative;
@@ -235,8 +235,8 @@ const shouldShowCards = computed(() => true)
 .dealer-btn {
   background-color: var(--text-primary);
   color: var(--bg-panel-solid);
-  font-weight: 900;
-  font-size: 9px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -247,8 +247,8 @@ const shouldShowCards = computed(() => true)
 }
 
 .blind-tag {
-  font-weight: 800;
-  font-size: 9px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   padding: 1px 5px;
   border-radius: 4px;
   letter-spacing: 0.04em;
@@ -273,8 +273,8 @@ const shouldShowCards = computed(() => true)
 .ai-badge {
   background-color: rgba(31, 122, 79, 0.26);
   color: #a8d7b7;
-  font-weight: 900;
-  font-size: 9px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   padding: 2px 6px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(217, 173, 88, 0.25);
@@ -287,7 +287,7 @@ const shouldShowCards = computed(() => true)
 
 .name {
   color: var(--text-primary);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -306,14 +306,14 @@ const shouldShowCards = computed(() => true)
 }
 
 .chip-icon {
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--accent-turn);
 }
 
 /* Status badges */
 .status-tag {
-  font-size: 0.64rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
   border-radius: var(--radius-pill);
   padding: 2px 7px;
   margin-top: 6px;
@@ -363,8 +363,8 @@ const shouldShowCards = computed(() => true)
   align-items: center;
   justify-content: center;
   color: var(--accent-turn);
-  font-weight: 800;
-  font-size: 11px;
+  font-weight: 700;
+  font-size: var(--text-xs);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
   z-index: 15;
   white-space: nowrap;
@@ -421,7 +421,7 @@ const shouldShowCards = computed(() => true)
    height:32px;
    padding:0 .45rem;
    border-radius:var(--radius-pill);
-   font-size:11px;
+   font-size: var(--text-xs);
  }
  .status-tag.turn-tag { display:none; }
 }

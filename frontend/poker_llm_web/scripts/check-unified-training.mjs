@@ -108,4 +108,49 @@ assert.equal(populated.recommendedToolId, 'range-updating')
 assert.equal(populated.recommendedDimension, 'range')
 assert.equal(populated.dimensionCounts.range, 3)
 
+// Resolving a previously missed Scenario Library node must clear it from due counts,
+// and unresolved :price-bridge observations must attribute to the price dimension.
+store.set(SCENARIO_TRAINING_STORAGE_KEY, JSON.stringify({
+  schemaVersion: 1,
+  observations: [
+    {
+      recordType: 'user_observation',
+      replayId: 'r-resolved-old',
+      scenarioId: 's1',
+      scenarioVersion: 'v1',
+      nodeId: 's1:preflop-decision',
+      sourceVersion: 'v1',
+      userAction: 'fold',
+      evaluationResult: 'off_range',
+      answeredAt: '2026-10-01T00:00:00.000Z'
+    },
+    {
+      recordType: 'user_observation',
+      replayId: 'r-resolved-new',
+      scenarioId: 's1',
+      scenarioVersion: 'v1',
+      nodeId: 's1:preflop-decision',
+      sourceVersion: 'v1',
+      userAction: 'raise',
+      evaluationResult: 'primary_alignment',
+      answeredAt: '2026-10-02T00:00:00.000Z'
+    },
+    {
+      recordType: 'user_observation',
+      replayId: 'r-price-miss',
+      scenarioId: 's2',
+      scenarioVersion: 'v1',
+      nodeId: 's2:price-bridge',
+      sourceVersion: 'v1',
+      userAction: 'Call',
+      evaluationResult: 'math_review',
+      answeredAt: '2026-10-03T00:00:00.000Z'
+    }
+  ]
+}))
+const afterResolution = getUnifiedTrainingOverview()
+assert.equal(afterResolution.toolMistakes['scenario-library'], 1, 'resolved preflop miss must clear from due counts')
+assert.equal(afterResolution.dimensionCounts.price, 1, 'unresolved price bridge must count under price dimension')
+assert.equal(afterResolution.dimensionCounts.range, 2, 'only range-updating mistakes should remain under range')
+
 console.log('Unified training hub checks passed: random, drillStorage, catalog, and cross-tool overview are consistent.')

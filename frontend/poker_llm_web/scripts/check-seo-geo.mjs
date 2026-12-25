@@ -9,7 +9,8 @@ import {
   PUBLIC_ROUTES,
   SITE_ORIGIN,
   SITE_URL,
-  SOURCE_REPOSITORY_URL
+  SOURCE_REPOSITORY_URL,
+  buildHomeStructuredData
 } from '../src/seo/siteMetadata.js'
 import { POT_ODDS_DRILL_VERSION } from '../src/training/drills/pot-odds-v1.js'
 import { POT_ODDS_CATALOG_VERSION, POT_ODDS_QUESTION_CATALOG } from '../src/training/drills/pot-odds-catalog-v2.js'
@@ -77,6 +78,12 @@ if (jsonLd) {
   for (const type of ['Organization', 'WebSite', 'SoftwareApplication', 'WebPage', 'HowTo']) {
     assert(graph.some((item) => item?.['@type'] === type), `home JSON-LD is missing ${type}`)
   }
+  const indexSoftware = graph.find((item) => item?.['@type'] === 'SoftwareApplication')
+  const metaSoftware = buildHomeStructuredData('en')['@graph'].find((item) => item?.['@type'] === 'SoftwareApplication')
+  assert(
+    JSON.stringify(indexSoftware?.featureList || []) === JSON.stringify(metaSoftware?.featureList || []),
+    'index.html SoftwareApplication.featureList must match siteMetadata.js buildHomeStructuredData("en")'
+  )
 }
 
 const robotGroups = robots.split(/\n\s*\n/).filter((block) => /^User-agent:/m.test(block))

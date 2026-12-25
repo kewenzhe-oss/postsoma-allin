@@ -105,6 +105,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { isZh } from '@/i18n/locale.js'
 import { useOnlineStore } from '@/stores/online'
+import { ElButton } from 'element-plus'
 import RaiseControl from './RaiseControl.vue'
 
 const onlineStore = useOnlineStore()
@@ -314,16 +315,17 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 
 .action-card {
   background:
-    linear-gradient(180deg, rgba(217, 173, 88, 0.07), rgba(0, 0, 0, 0.08)),
-    rgba(24, 18, 15, 0.92);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+    linear-gradient(180deg, rgba(217, 173, 88, 0.065), rgba(0, 0, 0, 0.08)),
+    var(--material-panel);
+  border: 1px solid var(--hairline-border);
+  border-radius: 20px;
   padding: 1rem;
-  box-shadow: var(--shadow-lg);
-  backdrop-filter: blur(18px);
+  box-shadow: var(--specular-top), var(--shadow-md);
+  backdrop-filter: var(--blur-sheet);
+  -webkit-backdrop-filter: var(--blur-sheet);
   width: min(680px, 100%);
   min-width: 0;
-  transition: opacity 0.3s, transform 0.3s;
+  transition: opacity 0.3s, transform 0.3s var(--ease-apple);
   position: relative;
 }
 
@@ -363,13 +365,13 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 
 .passive-copy strong {
   color: var(--text-primary);
-  font-size: 0.88rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
 }
 
 .passive-copy span {
   color: var(--text-tertiary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
@@ -395,9 +397,9 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 
 .turn-prompt {
   color: var(--accent-turn);
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: 0.02em;
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
   text-shadow: 0 0 10px rgba(241, 199, 106, 0.22);
   animation: pulse-text 2s infinite alternate;
 }
@@ -416,10 +418,10 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 
 .act-btn {
   flex: 1;
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: 0;
   height: 56px;
-  font-size: 1.02rem;
+  font-size: var(--text-base);
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   margin: 0 !important;
@@ -433,7 +435,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
   margin-left: 0.4rem;
   padding: 0.08rem 0.34rem;
   font-family: var(--font-family-mono);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.22);
@@ -445,20 +447,27 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
   border-color: rgba(255, 255, 255, 0.14);
 }
 
-.primary-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
-  transform: translateY(-1px);
-}
-
 .secondary-btn {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.07);
   border-color: var(--border-subtle);
 }
 
-.secondary-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .primary-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+  .secondary-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: var(--border-strong);
+  }
+}
+
+.act-btn:active:not(:disabled),
+.allin-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  filter: brightness(0.94);
 }
 
 .raise-btn {
@@ -468,8 +477,8 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 }
 
 .allin-btn {
-  font-size: 0.78rem !important;
-  font-weight: 850;
+  font-size: var(--text-sm) !important;
+  font-weight: 700;
   letter-spacing: 0;
   opacity: 0.95;
   min-height: 44px;
@@ -502,8 +511,8 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
   border-radius: var(--radius-sm);
   background: rgba(217, 173, 88, 0.12);
   color: var(--accent-turn);
-  font-weight: 850;
-  font-size: 0.84rem;
+  font-weight: 700;
+  font-size: var(--text-sm);
   line-height: 1.35;
   text-align: center;
   pointer-events: none;
@@ -540,7 +549,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
 
   .act-btn {
     height: 52px;
-    font-size: 0.95rem;
+    font-size: var(--text-base);
   }
 }
 /* Desktop: same structure as mobile — prompt, main actions, then All-in
@@ -550,11 +559,14 @@ onUnmounted(() => window.removeEventListener('keydown', handleHotkeys))
  .action-card { padding:.75rem .85rem; }
  .act-btn { height:50px; }
 }
+@media (hover: none) and (pointer: coarse) {
+  .hotkey-hint { display: none; }
+}
 @media (max-width:720px) {
  .action-card { padding:.55rem .65rem; }
  .action-card.is-passive { padding:.55rem .7rem; }
  .primary-actions { gap:.4rem; }
- .act-btn { height:48px; font-size:.92rem; }
+ .act-btn { height:48px; font-size:var(--text-base); }
  .action-buttons { gap:.4rem; }
  .hotkey-hint { display:none; }
 }

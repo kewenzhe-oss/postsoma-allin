@@ -7,6 +7,7 @@ import {
   HU_169_HAND_MATRIX_ORDER
 } from '../src/training/ranges/hu-btn-rfi-100bb-v1.js'
 import { PREFLOP_EXPLANATIONS } from '../src/training/explanations/preflop-explanations.js'
+import { RANGE_VIEWER_COPY } from '../src/components/tools/rangeViewerCopy.js'
 import {
   PREFLOP_TOTAL_COMBOS,
   getPreflopHandComboCount,
@@ -113,6 +114,8 @@ assert.ok(
   weightedStats.some((value, index) => Math.abs(value - equalWeightStats[index]) > 0.01),
   '1326-combo weighting must differ from the old equal-weight 169-cell average'
 )
+assert.ok(RANGE_VIEWER_COPY.en.legendWeighting.includes(String(PREFLOP_TOTAL_COMBOS)), 'EN legendWeighting must render PREFLOP_TOTAL_COMBOS')
+assert.ok(RANGE_VIEWER_COPY.zh.legendWeighting.includes(String(PREFLOP_TOTAL_COMBOS)), 'ZH legendWeighting must render PREFLOP_TOTAL_COMBOS')
 assert.ok(modalSource.includes('getWeightedRangeActionStats(combos, getComboWeights)'))
 assert.ok(modalSource.includes("t('legendWeighting')"), 'Range legend must state the 1326-combo weighting')
 

@@ -14,6 +14,7 @@
     v-else
     class="card-view card-face"
     :class="[card.color, { 'is-highlighted': highlighted }]"
+    translate="no"
     role="img"
     :aria-label="cardAriaLabel"
   >
@@ -128,10 +129,11 @@ const cardAriaLabel = computed(() => {
 }
 
 .corner-rank {
-  font-size: clamp(10px, 1.7vw, 14px);
-  font-weight: 900;
+  font-size: clamp(11px, 1.7vw, 14px);
+  font-weight: var(--weight-bold);
   line-height: 1;
-  font-family: 'Inter', 'Georgia', serif;
+  font-family: var(--font-family);
+  font-variant-numeric: tabular-nums;
 }
 
 .corner-suit {

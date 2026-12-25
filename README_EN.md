@@ -158,7 +158,7 @@ Create `frontend/poker_llm_web/.env.local`:
 VITE_API_URL=http://localhost:8000
 ```
 
-`npm run build` validates `VITE_API_URL`. Production builds require a public HTTPS origin without credentials, query parameters, or fragments.
+`npm run build` validates `VITE_API_URL`. Production builds require an HTTPS origin (local loopback `http://localhost` / `http://127.0.0.1` / `http://[::1]` is also accepted for local builds), with no credentials, query parameters, or fragments. In dev mode, `vite.config.js` proxies `/api` and `/ws` directly to `http://127.0.0.1:8000`.
 
 Health check: `http://localhost:8000/health`.
 
@@ -182,10 +182,14 @@ Run inside `frontend/poker_llm_web`:
 | `npm run check:learning-review` | Validate skill isolation, legacy migration, weak-skill priority, and Bayesian updates |
 | `npm run check:decision-labs` | Validate card removal, bluff EV, bilingual options, paired sessions, and isolated mistake logs |
 | `npm run check:scenario-library` | Validate evidence, adapters, nodes, scheduling, and safe storage |
+| `npm run check:unified-training` | Validate unified training catalog, mistake deduplication, and overview |
+| `npm run check:bet-sizing` | Validate pot-proportion bet sizing math |
+| `npm run check:gameplay-interaction` | Validate gameplay submission and turn recovery state machine |
+| `npm run check:typography` | Validate font tokens, WCAG contrast, and weight guardrails |
 | `npm run check:seo-geo` | Validate canonical URLs, JSON-LD, robots, sitemap, and machine knowledge |
 | `npm run generate:seo` | Regenerate `robots.txt` and `sitemap.xml` from shared metadata |
 
-`npm run check` runs every `scripts/check-*.mjs` check automatically (including `check-unified-training.mjs`).
+`npm run check` runs every `scripts/check-*.mjs` check automatically.
 
 ## Python tests
 

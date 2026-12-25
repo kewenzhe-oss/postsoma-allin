@@ -1,4 +1,5 @@
 import { HU_BTN_RFI_RANGE_VERSION, HU_BTN_RFI_100BB_V1_BY_HAND } from '../../training/ranges/hu-btn-rfi-100bb-v1.js'
+import { emitTrainingStorageUpdate } from './trainingEvents.js'
 
 export const PREFLOP_TRAINING_STORAGE_KEY = 'postsoma_preflop_training_v1'
 
@@ -178,6 +179,7 @@ const persist = (state) => {
   if (typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(PREFLOP_TRAINING_STORAGE_KEY, JSON.stringify(state))
+    emitTrainingStorageUpdate()
   } catch {
     // Training remains usable when storage is blocked or full.
   }

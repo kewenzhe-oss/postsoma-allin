@@ -1,5 +1,5 @@
-import { Hand } from './pokersolver'
-import { normalizeCard } from './cardFormat'
+import { Hand } from './pokersolver.js'
+import { normalizeCard } from './cardFormat.js'
 
 /**
  * pokerEvaluator.js

@@ -585,16 +585,16 @@ const advanceHand = () => {
 .feedback-eyebrow {
   color: var(--accent-primary);
   font-size: var(--font-size-meta);
-  font-weight: 850;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
+  letter-spacing: var(--tracking-caps);
 }
 
 .decision-card h2 {
   margin-top: 0.35rem;
   color: var(--text-primary);
   font-size: clamp(1.45rem, 3vw, 2rem);
-  font-weight: 850;
+  font-weight: 700;
 }
 
 .section-description {
@@ -623,15 +623,15 @@ const advanceHand = () => {
   border: 1px solid rgba(217, 173, 88, 0.24);
   border-radius: var(--radius-pill);
   padding: 0.42rem 0.72rem;
-  font-size: 0.74rem;
-  font-weight: 850;
+  font-size: var(--text-xs);
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .seed-label {
   color: var(--text-tertiary);
   font-family: var(--font-family-mono);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .scenario-strip {
@@ -653,12 +653,12 @@ const advanceHand = () => {
 
 .scenario-label {
   color: var(--text-tertiary);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 
 .scenario-item strong {
   color: var(--text-primary);
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -669,7 +669,7 @@ const advanceHand = () => {
 .progress-copy {
   align-items: center;
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
 }
 
 .progress-copy strong {
@@ -715,7 +715,7 @@ const advanceHand = () => {
 .canonical-hand {
   color: var(--text-secondary);
   font-family: var(--font-family-mono);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .playing-cards {
@@ -738,7 +738,7 @@ const advanceHand = () => {
   border-radius: 10px;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
   font-family: var(--font-family-mono);
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .playing-card.red {
@@ -746,7 +746,7 @@ const advanceHand = () => {
 }
 
 .card-rank {
-  font-size: 1.35rem;
+  font-size: var(--text-xl);
   line-height: 1;
 }
 
@@ -766,13 +766,13 @@ const advanceHand = () => {
   margin-top: 0.36rem;
   color: var(--text-primary);
   font-size: clamp(1.02rem, 2vw, 1.24rem);
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .decision-prompt > p {
   margin-top: 0.18rem;
   color: var(--text-tertiary);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 .action-options {
@@ -794,8 +794,8 @@ const advanceHand = () => {
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  font-size: 0.9rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
   touch-action: manipulation;
 }
@@ -807,7 +807,7 @@ const advanceHand = () => {
 
 .action-option small {
   color: var(--text-tertiary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 
 .action-option em {
@@ -815,7 +815,7 @@ const advanceHand = () => {
   grid-row: 1 / 3;
   color: var(--text-tertiary);
   font-family: var(--font-family-mono);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   font-style: normal;
 }
 
@@ -849,7 +849,7 @@ const advanceHand = () => {
 
 .action-helper {
   margin-top: 0.5rem !important;
-  font-size: 0.72rem !important;
+  font-size: var(--text-xs) !important;
 }
 
 .action-helper.active {
@@ -867,7 +867,7 @@ const advanceHand = () => {
 .data-note,
 .mistake-notice {
   color: var(--text-tertiary);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 
 .primary-button,
@@ -879,8 +879,8 @@ const advanceHand = () => {
   gap: 0.55rem;
   padding: 0.68rem 0.95rem;
   border-radius: var(--radius-md);
-  font-size: 0.86rem;
-  font-weight: 850;
+  font-size: var(--text-sm);
+  font-weight: 700;
   transition: transform 0.18s ease, filter 0.18s ease, border-color 0.18s ease;
   touch-action: manipulation;
 }
@@ -969,13 +969,13 @@ const advanceHand = () => {
 .feedback-facts span,
 .score-grid span {
   color: var(--text-tertiary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
 }
 
 .feedback-facts strong,
 .score-grid strong {
   color: var(--text-primary);
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -997,7 +997,7 @@ const advanceHand = () => {
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .frequency-row span.dominant {
@@ -1015,21 +1015,21 @@ const advanceHand = () => {
 
 .feedback-explanation p {
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
 .feedback-explanation .english-explanation {
   margin-top: 0.22rem;
   color: var(--text-tertiary);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
 }
 
 .feedback-explanation small {
   display: block;
   margin-top: 0.5rem;
   color: var(--accent-primary);
-  font-size: 0.66rem;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -1054,7 +1054,7 @@ const advanceHand = () => {
   max-width: 68ch;
   margin: 0.45rem auto 0;
   color: var(--text-secondary);
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 
@@ -1074,7 +1074,7 @@ const advanceHand = () => {
   padding-top: 0.75rem;
   border-top: 1px solid var(--border-subtle);
   font-family: var(--font-family-mono);
-  font-size: 0.62rem;
+  font-size: var(--text-xs);
 }
 
 @media (max-width: 800px) {

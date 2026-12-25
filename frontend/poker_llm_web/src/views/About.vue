@@ -1,5 +1,5 @@
 <template>
-  <main class="about-page">
+  <main id="main-content" class="about-page">
     <header class="about-hero">
       <div class="about-brand-badge">
         <RouterLink to="/" class="about-brand-link" title="POSTSOMA · ALLIN">
@@ -11,7 +11,7 @@
             height="44"
           />
         </RouterLink>
-        <span class="brand-signature">POSTSOMA-2050</span>
+        <span class="brand-signature" translate="no">POSTSOMA-2050</span>
       </div>
       <p class="eyebrow">{{ copy.eyebrow }}</p>
       <h1>{{ copy.title }}</h1>
@@ -138,11 +138,11 @@ const COPY = Object.freeze({
     missionTitle: '先看懂局面，再寻找答案。',
     missionBody: '产品使用一套可重复的思考顺序。每个问题都帮助用户分开已知信息、题设假设与仍然存在的不确定性。',
     steps: Object.freeze([
-      { name: 'Hand', question: '我拿到什么？' },
-      { name: 'Context', question: '我处于什么局面？' },
-      { name: 'Range', question: '我与对手可能有什么？' },
-      { name: 'Price', question: '这个价格要求什么？' },
-      { name: 'Risk', question: '哪些风险会让判断失真？' }
+      { name: '手牌 · Hand', question: '我拿到什么？' },
+      { name: '局面 · Context', question: '我处于什么局面？' },
+      { name: '范围 · Range', question: '双方可能有什么？' },
+      { name: '价格 · Price', question: '这个价格要求什么？' },
+      { name: '风险 · Risk', question: '哪些因素会干扰判断？' }
     ]),
     evidenceLabel: '证据边界',
     evidenceTitle: '不同结论，使用不同类型的依据。',
@@ -191,7 +191,16 @@ const citationExample = computed(() => isZh.value
     var(--bg-app);
 }
 
-.about-hero,
+.about-section > p,
+.about-section li,
+.plain-language-block p,
+.boundary-card p,
+.privacy-list li {
+  max-width: 40rem;
+  line-height: 1.78;
+  text-wrap: pretty;
+}
+
 .about-section {
   width: 100%;
   max-width: 960px;
@@ -199,6 +208,8 @@ const citationExample = computed(() => isZh.value
 }
 
 .about-hero {
+  max-width: 820px;
+  margin-inline: auto;
   text-align: center;
 }
 
@@ -206,8 +217,8 @@ const citationExample = computed(() => isZh.value
 .section-label,
 .eyebrow {
   font-family: var(--font-family-mono);
-  font-weight: 800;
-  letter-spacing: 0.13em;
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
 }
 
@@ -241,29 +252,32 @@ const citationExample = computed(() => isZh.value
 
 .brand-signature {
   color: #D4A54A;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .eyebrow,
 .section-label {
   margin-top: 0.7rem;
   color: var(--accent-primary);
-  font-size: 0.68rem;
+  font-size: var(--text-xs);
 }
 
 .about-hero h1 {
-  max-width: 760px;
+  max-width: 100%;
   margin: 0.8rem auto 0;
-  font-size: clamp(2rem, 6vw, 4.4rem);
-  line-height: 1.02;
+  font-size: var(--text-display);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 .lede {
-  max-width: 720px;
+  max-width: 36rem;
   margin: 1rem auto 0;
   color: var(--text-secondary);
-  font-size: clamp(0.95rem, 2vw, 1.1rem);
-  line-height: 1.7;
+  font-size: var(--text-base);
+  line-height: 1.78;
+  text-wrap: pretty;
 }
 
 .home-link,
@@ -272,7 +286,7 @@ const citationExample = computed(() => isZh.value
   display: inline-flex;
   align-items: center;
   color: var(--text-secondary);
-  font-weight: 800;
+  font-weight: 700;
   text-decoration: none;
 }
 
@@ -306,6 +320,10 @@ const citationExample = computed(() => isZh.value
   background: linear-gradient(145deg, rgba(31, 122, 79, 0.1), transparent 55%), rgba(255, 255, 255, 0.024);
 }
 
+.about-section {
+  scroll-margin-top: 72px;
+}
+
 .about-section h2 {
   margin-top: 0.45rem;
   font-size: clamp(1.3rem, 3vw, 1.9rem);
@@ -326,8 +344,8 @@ const citationExample = computed(() => isZh.value
 
 .five-question-list {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.5rem;
   margin-top: 1.1rem;
   padding: 0;
   list-style: none;
@@ -349,13 +367,13 @@ const citationExample = computed(() => isZh.value
 
 .five-question-list strong {
   color: var(--accent-primary-strong);
-  font-size: 0.92rem;
+  font-size: var(--text-base);
 }
 
 .five-question-list span {
   margin-top: 0.35rem;
   color: var(--text-secondary);
-  font-size: 0.95rem;
+  font-size: var(--text-base);
   line-height: 1.55;
 }
 
@@ -368,7 +386,7 @@ const citationExample = computed(() => isZh.value
 
 .evidence-grid h3 {
   color: var(--accent-primary-strong);
-  font-size: 1rem;
+  font-size: var(--text-base);
 }
 
 .evidence-grid p {

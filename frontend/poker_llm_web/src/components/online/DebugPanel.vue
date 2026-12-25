@@ -44,6 +44,7 @@ tags: {{ (t.strategy_tags || []).join(', ') || 'none' }}</pre>
 <script setup>
 import { ref } from 'vue'
 import { useOnlineStore } from '@/stores/online'
+import { ElIcon } from 'element-plus'
 import { Warning, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 
 const onlineStore = useOnlineStore()

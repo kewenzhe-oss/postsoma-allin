@@ -1,7 +1,7 @@
 <template>
   <footer class="site-footer" aria-labelledby="site-footer-title">
     <div class="footer-identity">
-      <strong id="site-footer-title">POSTSOMA-2050</strong>
+      <strong id="site-footer-title" translate="no">POSTSOMA-2050</strong>
       <p>{{ copy.boundary }}</p>
     </div>
 
@@ -58,18 +58,18 @@ const copy = computed(() => isZh.value
 }
 
 .footer-identity strong {
-  color: #9C7330;
+  color: #D4A54A;
   font-family: var(--font-family-mono);
-  font-size: 0.74rem;
-  font-weight: 750;
-  letter-spacing: 0.14em;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-caps);
 }
 
 .footer-identity p,
 .site-footer small {
   display: block;
   margin-top: 0.4rem;
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   line-height: 1.55;
 }
 
@@ -85,8 +85,8 @@ const copy = computed(() => isZh.value
   display: inline-flex;
   align-items: center;
   color: var(--text-secondary);
-  font-size: 0.72rem;
-  font-weight: 750;
+  font-size: var(--text-xs);
+  font-weight: 600;
   text-decoration: none;
   border-bottom: 1px solid transparent;
 }

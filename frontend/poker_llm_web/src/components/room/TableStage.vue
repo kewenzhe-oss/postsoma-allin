@@ -193,7 +193,7 @@ const isOpponentTurn = computed(() =>
 
 const centerStatus = computed(() => {
   if (onlineStore.latestHandResult) return null
-  if (props.perceptualState === 'player_turn') return isZh.value ? '轮到你行动' : 'Your turn'
+  if (props.perceptualState === 'player_turn') return null
   if (props.perceptualState === 'submitting_action') return null
   if (isOpponentThinking.value) return null
   if (props.perceptualState === 'ai_action_revealed') return isZh.value ? '对手已行动' : 'Move played'
@@ -300,11 +300,14 @@ const centerStatus = computed(() => {
 }
 
 .waiting-seat {
-  background-color: rgba(18, 27, 33, 0.78);
+  background: var(--material-panel);
+  backdrop-filter: var(--blur-sheet);
+  -webkit-backdrop-filter: var(--blur-sheet);
   padding: 0.75rem 1.5rem;
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
   border: 1px dashed var(--border-strong);
+  box-shadow: var(--specular-top);
   font-size: 14px;
 }
 
@@ -315,16 +318,16 @@ const centerStatus = computed(() => {
   flex-direction: column;
   align-items: center;
   gap: 0.45rem;
-  background: rgba(18, 27, 33, 0.9);
-  box-shadow: var(--shadow-sm);
+  background: var(--material-sheet);
+  box-shadow: var(--specular-top), var(--shadow-sm);
 }
 
 .waiting-seat-header {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.82rem;
-  font-weight: 750;
+  font-size: var(--text-sm);
+  font-weight: 600;
   color: var(--text-primary);
 }
 
@@ -346,8 +349,8 @@ const centerStatus = computed(() => {
 
 .waiting-room-code {
   font-family: var(--font-family-mono);
-  font-size: 0.82rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--accent-primary-strong);
   background: rgba(0, 0, 0, 0.35);
@@ -362,8 +365,8 @@ const centerStatus = computed(() => {
   border-radius: var(--radius-pill);
   background: linear-gradient(180deg, var(--accent-primary-strong), var(--accent-primary));
   color: var(--text-inverse);
-  font-size: 0.76rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   cursor: pointer;
   transition: filter 0.2s ease, transform 0.2s ease;
 }
@@ -392,14 +395,16 @@ const centerStatus = computed(() => {
   min-height:2rem;
   display:flex; align-items:center;
   color: var(--text-primary);
-  background: rgba(8, 11, 15, 0.5);
-  border: 1px solid var(--border-subtle);
+  background: rgba(14, 10, 8, 0.72);
+  backdrop-filter: var(--blur-sheet);
+  -webkit-backdrop-filter: var(--blur-sheet);
+  border: 1px solid var(--hairline-border);
   border-radius: var(--radius-pill);
   padding: 0.32rem 0.8rem;
   font-size: var(--font-size-label);
-  font-weight: 850;
+  font-weight: 700;
   letter-spacing: 0.02em;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--specular-top), var(--shadow-sm);
 }
 
 @keyframes pulse-glow {
@@ -449,11 +454,11 @@ const centerStatus = computed(() => {
  .seat-top,.seat-bottom { margin:0; }
  .seat-top { gap:.2rem; }
  .center-zone { gap:.25rem; padding:.15rem 0; }
- .center-status { font-size:.75rem; padding:.2rem .6rem; }
+ .center-status { font-size:var(--text-xs); padding:.2rem .6rem; }
  .center-zone :deep(.card-view), .center-zone :deep(.card-placeholder) { width:40px; }
  .center-zone :deep(.cards-row) { gap:4px; }
  .seat-top :deep(.ai-status-pulse) { padding:.2rem .6rem; }
- .seat-top :deep(.status-content) { font-size:.75rem; }
+ .seat-top :deep(.status-content) { font-size:var(--text-xs); }
  .seat-top :deep(.pulse-ring) { display:none; }
 }
 @media (max-width:720px) {
@@ -466,6 +471,6 @@ const centerStatus = computed(() => {
  .table-surface { --c:38px; height:100%; width:100%; aspect-ratio:auto; padding:.6rem; border-radius:28px; border-width:6px; }
  .seat-top,.seat-bottom { margin:0; }
  .center-zone { gap:.2rem; padding:.2rem 0 2rem; }
- .center-status { height:1.5rem; min-height:1.5rem; font-size:.75rem; padding:.1rem .5rem; }
+ .center-status { height:1.5rem; min-height:1.5rem; font-size:var(--text-xs); padding:.1rem .5rem; }
 }
 </style>

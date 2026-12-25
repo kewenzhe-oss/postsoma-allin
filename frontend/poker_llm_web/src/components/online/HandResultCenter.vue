@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
   gap: 0.25rem;
   color: var(--accent-primary);
   text-align: center;
-  font-size: 0.95rem;
+  font-size: var(--text-base);
   line-height: 1.35;
   background: rgba(14, 19, 24, 0.92);
   border: 1px solid rgba(217, 173, 88, 0.4);
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
 
 .result-live { width:100%; display:flex; flex-direction:column; align-items:center; gap:.25rem; }
 .result-comparison { width:100%; display:grid; gap:.35rem; margin:.4rem 0; }
-.result-player { display:flex; justify-content:space-between; gap:.65rem; color:var(--text-secondary); font-size:.8rem; text-align:left; }
+.result-player { display:flex; justify-content:space-between; gap:.65rem; color:var(--text-secondary); font-size:var(--text-sm); text-align:left; }
 .result-player strong { flex-shrink:0; color:var(--text-primary); }
 
 .headline-row {
@@ -184,19 +184,19 @@ onBeforeUnmount(() => {
 }
 
 .winner-title {
-  font-weight: 850;
+  font-weight: 700;
   color: var(--accent-turn);
   letter-spacing: 0.02em;
 }
 
 .winning-reason {
   color: #fff;
-  font-weight: 800;
+  font-weight: 700;
   background: rgba(217, 173, 88, 0.2);
   border: 1px solid rgba(217, 173, 88, 0.35);
   padding: 0.08rem 0.5rem;
   border-radius: var(--radius-pill);
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 
 .amounts-row,
@@ -206,11 +206,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 .result-actions { margin-top: 0.2rem; }
-.auto-next-note { color: var(--text-tertiary); font-size: 0.72rem; font-weight: 650; }
+.auto-next-note { color: var(--text-tertiary); font-size: var(--text-xs); font-weight: 600; }
 .auto-next-note.is-error { color: var(--warning); }
 
 .amounts-tag {
@@ -226,8 +226,8 @@ onBeforeUnmount(() => {
   background: transparent;
   border: 1px solid rgba(217, 173, 88, 0.42);
   color: var(--accent-primary-strong);
-  font-size: 0.76rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   cursor: pointer;
   transition: background 0.2s ease, color 0.2s ease;
 }

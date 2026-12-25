@@ -112,6 +112,19 @@
 @keyframes poker-mascot-tilt { 0%,100% { transform: rotate(0); } 45% { transform: rotate(-7deg); } 70% { transform: rotate(4deg); } }
 @keyframes poker-mascot-blush { 0%,100% { opacity: 0; } 28%,83% { opacity: .82; } }
 
+@media (max-width: 640px) {
+  .poker-mascot-dock {
+    width: 84px;
+    height: 92px;
+    --poker-rest-offset: 56px;
+    --poker-peek-offset: 46px;
+  }
+  .poker-mascot-bubble {
+    max-width: min(240px, calc(100vw - 24px));
+    font-size: var(--text-xs);
+  }
+}
+
 @media (min-width: 768px) {
   .poker-mascot-dock { --poker-rest-offset: var(--poker-desktop-rest, 77px); --poker-peek-offset: var(--poker-desktop-peek, 63px); --poker-hidden-offset: var(--poker-desktop-hidden, 176px); width: var(--poker-desktop-width, 132px); height: var(--poker-desktop-height, 145px); }
 }
