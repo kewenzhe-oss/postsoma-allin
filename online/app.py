@@ -139,12 +139,21 @@ async def validation_error_response(_request, error: RequestValidationError):
     })
 
 
-DEFAULT_ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
-allowed_origins = [
+PROJECT_PUBLIC_ORIGINS = (
+    "https://www.205033.xyz",
+    "https://205033.xyz",
+    "https://postsoma-allin.vercel.app",
+)
+DEFAULT_ALLOWED_ORIGINS = (
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    + ",".join(PROJECT_PUBLIC_ORIGINS)
+)
+configured_origins = [
     origin.strip()
     for origin in os.getenv("ALLOWED_ORIGINS", DEFAULT_ALLOWED_ORIGINS).split(",")
     if origin.strip()
 ]
+allowed_origins = list(dict.fromkeys([*configured_origins, *PROJECT_PUBLIC_ORIGINS]))
 
 
 def is_origin_allowed(origin: Optional[str]) -> bool:
