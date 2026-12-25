@@ -93,9 +93,16 @@
         </div>
 
         <div class="action-section">
-          <div class="status-indicator" v-if="validationState.status !== 'idle'" aria-live="polite">
+          <div class="status-indicator" v-if="startingMatch || validationState.status !== 'idle'" aria-live="polite">
             <el-alert
-              v-if="validationState.status === 'success'"
+              v-if="startingMatch && validationState.status === 'success'"
+              :title="copy.creatingRoom"
+              type="info"
+              show-icon
+              :closable="false"
+            />
+            <el-alert
+              v-else-if="validationState.status === 'success'"
               :title="copy.connectionVerified"
               type="success"
               show-icon
@@ -112,24 +119,13 @@
 
           <div class="button-group">
             <el-button
-              type="info"
-              plain
-              class="test-btn"
-              @click="handleTestConnection"
-              :loading="activeAction === 'test'"
-              :disabled="!canTest || isBusy"
-            >
-              {{ copy.testConnection }}
-            </el-button>
-
-            <el-button
               type="success"
               class="start-btn panel-btn"
-              @click="handleStartMatch"
-              :loading="activeAction === 'start' || startingMatch"
-              :disabled="!canTest || isBusy"
+              @click="handleVerifyAndStart"
+              :loading="startingMatch"
+              :disabled="!canSubmit || startingMatch"
             >
-              {{ validationState.status === 'success' ? copy.startMatch : copy.verifyAndStart }}
+              {{ copy.verifyAndStart }}
             </el-button>
           </div>
         </div>
@@ -145,8 +141,7 @@ import { useRouter } from 'vue-router'
 import {
   useOnlineStore,
   classifyByokError,
-  describeOnlineError,
-  isByokPolicyError
+  describeOnlineError
 } from '@/stores/online'
 import { scrubLegacyByokStorage } from '@/services/byokStorage.js'
 import {
@@ -180,14 +175,12 @@ const keyBoundHost = ref('')
 const keyClearedNotice = ref(false)
 
 const startingMatch = ref(false)
-const activeAction = ref(null)
 const validationState = ref({
   status: 'idle', // 'idle' | 'testing' | 'success' | 'error'
   errorCode: null,
   errorMessage: null,
   signature: null
 })
-const isBusy = computed(() => activeAction.value !== null || startingMatch.value)
 
 let validationRequestId = 0
 let validationController = null
@@ -202,13 +195,11 @@ const copy = computed(() => isZh.value
       keyClearedByHostChange: '已更换目标主机，为安全起见已清空原 API Key，请重新输入。',
       keyNotStoredHint: '为安全起见，API Key 只保留在当前页面内存中，不会写入浏览器存储；刷新后需重新填写。',
       connectionVerified: '连接验证成功',
+      creatingRoom: '连接成功，正在创建 AI 牌桌…',
       connectionFailed: '连接失败',
-      testConnection: '测试连接',
-      startMatch: '开始对局',
-      verifyAndStart: '验证并开始对局',
+      verifyAndStart: '验证并进入对局',
       clearKey: '清除密钥',
       nameRequired: '请输入显示名称。',
-      verifyFirst: '请先测试连接。',
       createFailed: '创建房间失败。',
       apiKeyPlaceholder: '输入 API Key'
     }
@@ -221,13 +212,11 @@ const copy = computed(() => isZh.value
       keyClearedByHostChange: 'Destination host changed—your previous API key was cleared for safety. Please re-enter it.',
       keyNotStoredHint: 'For security, your API key stays in page memory only and is never written to browser storage. Re-enter it after a refresh.',
       connectionVerified: 'Connection Verified',
+      creatingRoom: 'Connected. Creating your AI table…',
       connectionFailed: 'Connection Failed',
-      testConnection: 'Test Connection',
-      startMatch: 'Start Match',
-      verifyAndStart: 'Verify & Start Match',
+      verifyAndStart: 'Verify & Enter Match',
       clearKey: 'Clear key',
       nameRequired: 'Display name is required.',
-      verifyFirst: 'Please test connection first.',
       createFailed: 'Failed to create room.',
       apiKeyPlaceholder: 'Enter your API key'
     })
@@ -306,7 +295,7 @@ const endpointPolicyError = computed(() => (
     : ''
 ))
 
-const canTest = computed(() => Boolean(
+const canSubmit = computed(() => Boolean(
   trimmedBaseUrl.value &&
   aiModel.value.trim() &&
   aiKey.value.trim() &&
@@ -467,21 +456,11 @@ const runConnectionTest = async () => {
   }
 }
 
-const handleTestConnection = async () => {
-  if (isBusy.value || !canTest.value) return
-  activeAction.value = 'test'
-  try {
-    await runConnectionTest()
-  } finally {
-    activeAction.value = null
-  }
-}
-
-const handleStartMatch = async () => {
+const handleVerifyAndStart = async () => {
   const name = displayName.value.trim()
   if (!name) return ElMessage.warning(copy.value.nameRequired)
-  if (isBusy.value) return
-  if (!canTest.value) {
+  if (startingMatch.value) return
+  if (!canSubmit.value) {
     if (endpointPolicyErrorCode.value) {
       ElMessage.error(describeOnlineError(endpointPolicyErrorCode.value, '', isZh.value))
     } else if (!trimmedBaseUrl.value) {
@@ -489,9 +468,9 @@ const handleStartMatch = async () => {
     }
     return
   }
-  activeAction.value = 'start'
   const snapshot = currentConfigSnapshot()
   const signature = configSignature(snapshot)
+  startingMatch.value = true
 
   try {
     if (validationState.value.status !== 'success' || validationState.value.signature !== signature) {
@@ -509,7 +488,6 @@ const handleStartMatch = async () => {
       return
     }
 
-    startingMatch.value = true
     cacheNonSensitiveConfig()
     const roomId = await onlineStore.createRoom('human_vs_ai', name, { ...latest })
 
@@ -517,17 +495,14 @@ const handleStartMatch = async () => {
     validationRequestId += 1
     aiKey.value = ''
     validationState.value = { status: 'idle', errorCode: null, errorMessage: null, signature: null }
-    router.replace(`/room/${roomId}`)
+    await router.replace(`/room/${roomId}`)
   } catch (err) {
     const code = classifyByokError(err?.code, err?.message)
     const message = describeOnlineError(code, err?.message || copy.value.createFailed, isZh.value)
-    if (isByokPolicyError(code)) {
-      validationState.value = { status: 'error', errorCode: code, errorMessage: message, signature: null }
-    }
+    validationState.value = { status: 'error', errorCode: code || null, errorMessage: message, signature: null }
     ElMessage.error(message)
   } finally {
     startingMatch.value = false
-    activeAction.value = null
   }
 }
 </script>
@@ -693,31 +668,8 @@ const handleStartMatch = async () => {
   border-radius: var(--radius-md);
 }
 
-.button-group :deep(.test-btn) {
-  flex: 1;
-  background-color: rgba(255, 255, 255, 0.05) !important;
-  border-color: var(--hairline-border) !important;
-  color: var(--text-primary) !important;
-  font-weight: 600;
-}
-
-@media (hover: hover) {
-  .button-group :deep(.test-btn:hover:not(.is-disabled)) {
-    background-color: rgba(255, 255, 255, 0.1) !important;
-    border-color: var(--border-strong) !important;
-    color: var(--text-primary) !important;
-  }
-}
-
-.button-group :deep(.test-btn:disabled),
-.button-group :deep(.test-btn.is-disabled) {
-  background-color: rgba(255, 255, 255, 0.025) !important;
-  border-color: var(--hairline-border) !important;
-  color: var(--text-tertiary) !important;
-}
-
 .start-btn {
-  flex: 2;
+  flex: 1 1 100%;
   font-weight: 700;
   background-color: var(--accent-primary);
   border-color: var(--accent-primary);
@@ -761,7 +713,6 @@ const handleStartMatch = async () => {
     flex-direction: column;
   }
 
-  .test-btn,
   .start-btn {
     width: 100%;
     flex: none;

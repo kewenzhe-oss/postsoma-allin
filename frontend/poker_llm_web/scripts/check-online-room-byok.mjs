@@ -643,6 +643,11 @@ assert.ok(panelSource.includes('validationController.abort()'))
 assert.ok(panelSource.includes("url.protocol !== 'https:'"))
 assert.ok(panelSource.includes('endpointPolicyError'))
 assert.ok(panelSource.includes('classifyByokError'))
+assert.ok(panelSource.includes('@click="handleVerifyAndStart"'))
+assert.ok(!panelSource.includes('handleTestConnection'))
+assert.ok(panelSource.includes("onlineStore.createRoom('human_vs_ai'"))
+assert.ok(panelSource.includes('await router.replace(`/room/${roomId}`)'))
+assert.ok(panelSource.includes("validationState.value = { status: 'error', errorCode: code || null, errorMessage: message"))
 assert.ok(panelSource.includes(':aria-label="copy.displayName"'))
 assert.ok(panelSource.includes(':aria-label="apiKeyLabel"'))
 assert.ok(panelSource.includes('autocomplete="off"'))
@@ -653,7 +658,7 @@ assert.ok(playerSeatSource.includes('transform:translate(50%, -50%)'))
 assert.ok(playerSeatSource.includes('min-width:34px'))
 
 // Bilingual copy keys exist once in zh and once in en.
-for (const key of ['customEndpointHint', 'endpointChangeHint', 'keyClearedByHostChange', 'keyNotStoredHint', 'clearKey', 'connectionVerified', 'connectionFailed']) {
+for (const key of ['customEndpointHint', 'endpointChangeHint', 'keyClearedByHostChange', 'keyNotStoredHint', 'clearKey', 'connectionVerified', 'creatingRoom', 'verifyAndStart', 'connectionFailed']) {
   const matches = panelSource.match(new RegExp(`${key}:`, 'g')) || []
   assert.equal(matches.length, 2, `expected zh/en copy for ${key}`)
 }
